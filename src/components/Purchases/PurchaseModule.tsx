@@ -20,12 +20,14 @@ import {
 } from 'lucide-react';
 import { AppData, PurchaseInvoice, PurchaseOrder, DebitCreditNote, PartyMaster, ItemMaster, InvoiceItem, UserRole } from '../../types';
 import { formatCurrency } from '../../utils/storage';
-import { getCashLedgers, getBankLedgers } from '../../utils/accounting';
+import { getCashLedgers, getBankLedgers, generateNextNumber } from '../../utils/accounting';
+import { ensureGodowns, resolveDefaultGodownId } from '../../utils/inventoryBatches';
+import { resolveCompanyTaxProfile } from '../../utils/companyProfile';
 import { getRolePermissions, normalizeUserRole, RolePermissions } from '../../utils/rbac';
 import { PurchaseBillModal } from './PurchaseBillModal';
 import { PurchaseOrderModal } from './PurchaseOrderModal';
 import { PurchasePrintModal } from './PurchasePrintModal';
-import { PurchaseBillPDFImporter } from './PurchaseBillPDFImporter';
+import { PurchaseBillPDFImporter, ImportedBillPayload } from './PurchaseBillPDFImporter';
 import { ModuleHeaderBar, ModuleHeaderTab } from '../Common/ModuleHeaderBar';
 import { RowActionsMenu, RowActionItem } from '../Common/RowActionsMenu';
 
@@ -129,12 +131,14 @@ export const PurchaseModule: React.FC<PurchaseModuleProps> = ({
   const [editingPO, setEditingPO] = useState<PurchaseOrder | null>(null);
 
   const [showPdfImporter, setShowPdfImporter] = useState(false);
+  const [batchImportNotice, setBatchImportNotice] = useState<string | null>(null);
   const [prefilledBillData, setPrefilledBillData] = useState<{
     partyId: string;
     supplierInvoiceNo: string;
     date: string;
     dueDate: string;
     items: InvoiceItem[];
+    roundOff?: number;
     notes: string;
     createdVendorName?: string;
     createdItemsCount?: number;
@@ -275,7 +279,7 @@ export const PurchaseModule: React.FC<PurchaseModuleProps> = ({
                     setShowPdfImporter(true);
                   }}
                   className="flex items-center gap-1.5 bg-gradient-to-r from-amber-600 to-amber-700 hover:from-amber-500 hover:to-amber-600 text-white hv-keep-white font-bold text-xs px-2.5 py-1.5 rounded-lg shadow-sm transition cursor-pointer whitespace-nowrap"
-                  title={!allowAiScanner ? (aiScannerLockReason === 'AMC_EXPIRED' ? 'Optional Annual AMC Renewal Required' : 'Business Pro Edition Required') : undefined}
+                  title={!allowAiScanner ? (aiScannerLockReason === 'AMC_EXPIRED' ? 'Optional Annual AMC Renewal Required' : 'Business Pro Edition Required') : (isHindi ? 'PDF / फोटो बैच (25 बिल) एवं तेज़ मंथ-एंड ग्रिड इम्पोर्ट' : 'AI PDF / Photo Batch Scanner (Up to 25) & Rapid Month-End Entry Grid')}
                 >
                   <Sparkles className="w-3.5 h-3.5 text-amber-100" />
                   <span>{isHindi ? 'AI PDF बिल' : 'AI PDF Bill'}</span>
@@ -422,6 +426,22 @@ export const PurchaseModule: React.FC<PurchaseModuleProps> = ({
           </div>
         }
       />
+
+      {batchImportNotice && (
+        <div className="hv-pill-emerald border rounded-xl px-3.5 py-2 flex items-center justify-between gap-2 text-xs font-bold shadow-sm">
+          <div className="flex items-center gap-2">
+            <CheckCircle2 className="w-4 h-4 shrink-0" />
+            <span>{batchImportNotice}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setBatchImportNotice(null)}
+            className="opacity-80 hover:opacity-100 px-1.5 py-0.5 rounded cursor-pointer"
+          >
+            ✕
+          </button>
+        </div>
+      )}
 
       {/* Ultra-Slim 1-Row KPI Summary Strip */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
@@ -1267,6 +1287,8 @@ export const PurchaseModule: React.FC<PurchaseModuleProps> = ({
         <PurchaseBillPDFImporter
           data={data}
           isHindi={isHindi}
+          mode="PURCHASE"
+          allowBatchAndRapidGrid={true}
           activeUserRole={activeUserRole}
           allowAiScanner={allowAiScanner}
           aiScannerLockReason={aiScannerLockReason}
@@ -1282,6 +1304,85 @@ export const PurchaseModule: React.FC<PurchaseModuleProps> = ({
             setEditingBill(null);
             setSelectedPOForConversion(null);
             setShowBillModal(true);
+          }}
+          onBatchImportComplete={async (importedBills: ImportedBillPayload[]) => {
+            const taxProfile = resolveCompanyTaxProfile(data.company);
+            const gstActive = taxProfile.gstEnabled;
+            const godownsList = ensureGodowns(data.godowns);
+            const defGodownId = resolveDefaultGodownId(godownsList);
+            const defGodown = godownsList.find((g) => g.id === defGodownId) || godownsList[0];
+            const syntheticBills: PurchaseInvoice[] = [...(data.purchaseInvoices || [])];
+
+            for (let i = 0; i < importedBills.length; i++) {
+              const imp = importedBills[i];
+              const nextBillNo = generateNextNumber('PB', syntheticBills);
+              const sanitizedItems: InvoiceItem[] = (imp.items || []).map((it) => {
+                const sub = (Number(it.quantity) || 0) * (Number(it.rate) || 0) * (1 - (Number(it.discountPercent) || 0) / 100);
+                const tRate = gstActive ? (Number(it.taxRate) || 0) : 0;
+                const tAmt = gstActive ? Math.round(((sub * tRate) / 100) * 100) / 100 : 0;
+                return {
+                  ...it,
+                  godownId: it.godownId || defGodownId,
+                  taxRate: tRate,
+                  taxAmount: tAmt,
+                  totalAmount: Math.round((sub + tAmt) * 100) / 100,
+                };
+              });
+
+              const grossSubtotal = Math.round(sanitizedItems.reduce((acc, c) => acc + (Number(c.quantity) || 0) * (Number(c.rate) || 0), 0) * 100) / 100;
+              const totalDiscount = Math.round(sanitizedItems.reduce((acc, c) => acc + (Number(c.quantity) || 0) * (Number(c.rate) || 0) * ((Number(c.discountPercent) || 0) / 100), 0) * 100) / 100;
+              const totalTax = gstActive ? Math.round(sanitizedItems.reduce((acc, c) => acc + (Number(c.taxAmount) || 0), 0) * 100) / 100 : 0;
+              const isInter = gstActive ? Boolean(imp.isInterState) : false;
+              const cgstAmt = isInter ? 0 : Math.round((totalTax / 2) * 100) / 100;
+              const sgstAmt = isInter ? 0 : Math.round((totalTax - cgstAmt) * 100) / 100;
+              const igstAmt = isInter ? totalTax : 0;
+              const rOff = Number(imp.roundOff) || 0;
+              const grandTot = Math.max(0, Math.round((grossSubtotal - totalDiscount + cgstAmt + sgstAmt + igstAmt + rOff) * 100) / 100);
+
+              const newBill: PurchaseInvoice = {
+                id: `pb_${Date.now()}_${i}_${Math.random().toString(36).slice(2, 6)}`,
+                billNumber: nextBillNo,
+                supplierInvoiceNo: imp.supplierInvoiceNo || `SUP-${nextBillNo}`,
+                date: imp.date,
+                dueDate: imp.dueDate || imp.date,
+                godownId: defGodownId,
+                godownName: defGodown?.name || 'Main Godown',
+                partyId: imp.partyId,
+                partyName: imp.partyName || imp.createdVendorName || 'Vendor',
+                partyGstin: imp.partyGstin || imp.newParty?.gstin || '',
+                partyState: imp.newParty?.state || data.company.state,
+                isInterState: isInter,
+                items: sanitizedItems,
+                subtotal: grossSubtotal,
+                totalDiscount,
+                cgstAmount: cgstAmt,
+                sgstAmount: sgstAmt,
+                igstAmount: igstAmt,
+                cessAmount: 0,
+                totalTax,
+                roundOff: rOff,
+                grandTotal: grandTot,
+                amountPaid: 0,
+                paymentMode: 'CREDIT',
+                paymentAccountId: undefined,
+                status: 'UNPAID',
+                notes: imp.notes || 'Imported via AI Bulk Bill Importer',
+              };
+
+              syntheticBills.unshift(newBill);
+              onSaveBill(newBill);
+              if (i < importedBills.length - 1) {
+                await new Promise((r) => setTimeout(r, 45));
+              }
+            }
+
+            setShowPdfImporter(false);
+            setBatchImportNotice(
+              isHindi
+                ? `✅ सफलतापूर्वक ${importedBills.length} परचेज बिल पोस्ट किए गए (पार्टी एवं स्टॉक लेजर ऑटो-अपडेटेड)!`
+                : `✅ Posted ${importedBills.length} Purchase Bill${importedBills.length > 1 ? 's' : ''} cleanly (Vendor & Stock Ledgers auto-updated).`
+            );
+            setTimeout(() => setBatchImportNotice(null), 9000);
           }}
         />
       )}

@@ -27,7 +27,8 @@ import {
   AlertCircle,
   History,
   ClipboardList,
-  UserCheck
+  UserCheck,
+  Sparkles
 } from 'lucide-react';
 import { 
   AppData, 
@@ -38,15 +39,20 @@ import {
   InvoiceStatus, 
   UserRole,
   DeliveryChallanStatus,
-  DeliveryChallanReason
+  DeliveryChallanReason,
+  PartyMaster,
+  ItemMaster,
+  InvoiceItem
 } from '../../types';
 import { formatCurrency, saveAppData, getStorageKey } from '../../utils/storage';
 import { getCashLedgers, getBankLedgers, generateNextNumber } from '../../utils/accounting';
+import { ensureGodowns, resolveDefaultGodownId } from '../../utils/inventoryBatches';
 import { getRolePermissions, normalizeUserRole, RolePermissions } from '../../utils/rbac';
 import { resolveCompanyTaxProfile } from '../../utils/companyProfile';
 import { ModuleHeaderBar, ModuleHeaderTab } from '../Common/ModuleHeaderBar';
 import { RowActionsMenu, RowActionItem } from '../Common/RowActionsMenu';
 import { InvoiceFormModal } from './InvoiceFormModal';
+import { PurchaseBillPDFImporter, ImportedBillPayload } from '../Purchases/PurchaseBillPDFImporter';
 
 interface InvoiceListProps {
   data: AppData;
@@ -70,6 +76,13 @@ interface InvoiceListProps {
   permissions?: RolePermissions;
   onViewAuditHistory?: (entityType: 'SALES_INVOICE', entityId: string, entityNumber: string) => void;
   onOpenPartyLedger?: (partyIdOrName: string) => void;
+  onAddParty?: (party: PartyMaster) => void;
+  onAddItem?: (item: ItemMaster) => void;
+  allowAiScanner?: boolean;
+  aiScannerLockReason?: 'NONE' | 'PLAN_UPGRADE' | 'AMC_EXPIRED' | 'TRIAL_EXPIRED';
+  onUpgradePlan?: () => void;
+  onScanVaultUpdated?: () => void;
+  onRecordAuditLog?: (action: string, details: string) => void;
 }
 
 export const InvoiceList: React.FC<InvoiceListProps> = ({
@@ -93,7 +106,14 @@ export const InvoiceList: React.FC<InvoiceListProps> = ({
   activeUserRole,
   permissions,
   onViewAuditHistory,
-  onOpenPartyLedger
+  onOpenPartyLedger,
+  onAddParty,
+  onAddItem,
+  allowAiScanner = true,
+  aiScannerLockReason = 'NONE',
+  onUpgradePlan,
+  onScanVaultUpdated,
+  onRecordAuditLog,
 }) => {
   const perms = permissions || getRolePermissions(normalizeUserRole(activeUserRole || 'ADMIN'));
   const currency = data.company.currency;
@@ -108,6 +128,249 @@ export const InvoiceList: React.FC<InvoiceListProps> = ({
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [deletingNoteId, setDeletingNoteId] = useState<string | null>(null);
   const [deletingSoId, setDeletingSoId] = useState<string | null>(null);
+
+  // AI Bill Importer (Sales Single PDF/OCR + Multi-File Batch + Rapid Grid) state & safe sequential refs
+  const [showSalesPdfImporter, setShowSalesPdfImporter] = useState(false);
+  const [salesBatchNotice, setSalesBatchNotice] = useState<string | null>(null);
+  const latestDataRef = React.useRef<AppData>(data);
+  const latestOnSaveInvoiceRef = React.useRef(onSaveInvoice);
+  const pendingSaveResolversRef = React.useRef<Array<() => void>>([]);
+  const pendingExtraPartiesRef = React.useRef<PartyMaster[]>([]);
+  const pendingExtraItemsRef = React.useRef<ItemMaster[]>([]);
+
+  React.useEffect(() => {
+    latestDataRef.current = data;
+    latestOnSaveInvoiceRef.current = onSaveInvoice;
+    if (pendingSaveResolversRef.current.length > 0) {
+      const resolvers = pendingSaveResolversRef.current.splice(0, pendingSaveResolversRef.current.length);
+      resolvers.forEach((fn) => fn());
+    }
+  }, [data, onSaveInvoice]);
+
+  React.useEffect(() => {
+    const handleMergePartiesAndItemsOnSave = (evt: Event) => {
+      if (pendingExtraPartiesRef.current.length === 0 && pendingExtraItemsRef.current.length === 0) return;
+      const detail = (evt as CustomEvent<AppData | undefined>).detail;
+      if (!detail) return;
+      const existingPartyIds = new Set((detail.parties || []).map((p) => p.id));
+      const existingItemIds = new Set((detail.items || []).map((it) => it.id));
+      const missingParties = pendingExtraPartiesRef.current.filter((p) => !existingPartyIds.has(p.id));
+      const missingItems = pendingExtraItemsRef.current.filter((it) => !existingItemIds.has(it.id));
+      if (missingParties.length === 0 && missingItems.length === 0) return;
+      try {
+        const mergedSnapshot: AppData = {
+          ...detail,
+          parties: [...(detail.parties || []), ...missingParties],
+          items: [...(detail.items || []), ...missingItems],
+        };
+        saveAppData(mergedSnapshot, undefined, { immediate: true, suppressCloudEvent: true });
+      } catch {
+        // Ignore storage merge errors
+      }
+    };
+    window.addEventListener('sna_data_saved', handleMergePartiesAndItemsOnSave);
+    return () => window.removeEventListener('sna_data_saved', handleMergePartiesAndItemsOnSave);
+  }, []);
+
+  const recordImportedParty = React.useCallback((party: PartyMaster) => {
+    if (!pendingExtraPartiesRef.current.some((p) => p.id === party.id)) {
+      pendingExtraPartiesRef.current = [...pendingExtraPartiesRef.current, party];
+    }
+    if (onAddParty) {
+      onAddParty(party);
+    } else {
+      try {
+        const storageKey = getStorageKey();
+        const raw = typeof window !== 'undefined' ? localStorage.getItem(storageKey) : null;
+        const base: AppData = raw ? { ...latestDataRef.current, ...JSON.parse(raw) } : latestDataRef.current;
+        if (!(base.parties || []).some((p) => p.id === party.id)) {
+          saveAppData({ ...base, parties: [...(base.parties || []), party] }, undefined, { immediate: true });
+        }
+      } catch {
+        // Ignore localStorage fallback errors
+      }
+    }
+  }, [onAddParty]);
+
+  const recordImportedItem = React.useCallback((item: ItemMaster) => {
+    if (!pendingExtraItemsRef.current.some((it) => it.id === item.id)) {
+      pendingExtraItemsRef.current = [...pendingExtraItemsRef.current, item];
+    }
+    if (onAddItem) {
+      onAddItem(item);
+    } else {
+      try {
+        const storageKey = getStorageKey();
+        const raw = typeof window !== 'undefined' ? localStorage.getItem(storageKey) : null;
+        const base: AppData = raw ? { ...latestDataRef.current, ...JSON.parse(raw) } : latestDataRef.current;
+        if (!(base.items || []).some((it) => it.id === item.id)) {
+          saveAppData({ ...base, items: [...(base.items || []), item] }, undefined, { immediate: true });
+        }
+      } catch {
+        // Ignore localStorage fallback errors
+      }
+    }
+  }, [onAddItem]);
+
+  const importerMergedData = React.useMemo<AppData>(() => {
+    const existingPIds = new Set((data.parties || []).map((p) => p.id));
+    const existingIIds = new Set((data.items || []).map((it) => it.id));
+    const extraP = pendingExtraPartiesRef.current.filter((p) => !existingPIds.has(p.id));
+    const extraI = pendingExtraItemsRef.current.filter((it) => !existingIIds.has(it.id));
+    if (extraP.length === 0 && extraI.length === 0) return data;
+    return {
+      ...data,
+      parties: [...(data.parties || []), ...extraP],
+      items: [...(data.items || []), ...extraI],
+    };
+  }, [data]);
+
+  const waitForNextInvoiceCommit = React.useCallback(() => {
+    return new Promise<void>((resolve) => {
+      let settled = false;
+      const done = () => {
+        if (settled) return;
+        settled = true;
+        resolve();
+      };
+      pendingSaveResolversRef.current.push(done);
+      setTimeout(done, 140);
+    });
+  }, []);
+
+  const handlePostImportedSalesBills = React.useCallback(async (importedBills: ImportedBillPayload[]) => {
+    if (!importedBills || importedBills.length === 0) return;
+    const baseData = latestDataRef.current;
+    const activeTaxProfile = resolveCompanyTaxProfile(baseData.company);
+    const isSellerComposition = activeTaxProfile.isComposition;
+    const forceZeroTax = !activeTaxProfile.shouldChargeGstOnSales;
+    const godownsList = ensureGodowns(baseData.godowns);
+    const defGodownId = resolveDefaultGodownId(godownsList);
+    const defGodown = godownsList.find((g) => g.id === defGodownId) || godownsList[0];
+
+    const syntheticInvoices: SalesInvoice[] = [...(baseData.invoices || [])];
+    const usedNumbersLower = new Set<string>(
+      syntheticInvoices.map((inv) => (inv.invoiceNumber || '').trim().toLowerCase()).filter(Boolean)
+    );
+
+    let savedCount = 0;
+    for (let i = 0; i < importedBills.length; i++) {
+      const imp = importedBills[i];
+      if (imp.newParty) {
+        recordImportedParty(imp.newParty);
+      }
+      if (imp.newItems && imp.newItems.length > 0) {
+        imp.newItems.forEach((ni) => recordImportedItem(ni));
+      }
+
+      const rawNo = (imp.supplierInvoiceNo || '').trim();
+      let finalInvNo = rawNo || generateNextNumber('INV', syntheticInvoices);
+      if (usedNumbersLower.has(finalInvNo.toLowerCase())) {
+        finalInvNo = generateNextNumber('INV', syntheticInvoices);
+        if (usedNumbersLower.has(finalInvNo.toLowerCase())) {
+          finalInvNo = `${finalInvNo}-${i + 1}`;
+        }
+      }
+      usedNumbersLower.add(finalInvNo.toLowerCase());
+
+      const allParties = [...(latestDataRef.current.parties || []), ...pendingExtraPartiesRef.current];
+      const matchedParty = allParties.find((p) => p.id === imp.partyId) || imp.newParty;
+
+      const sanitizedItems: InvoiceItem[] = (imp.items || []).map((it) => {
+        const sub = (Number(it.quantity) || 0) * (Number(it.rate) || 0) * (1 - (Number(it.discountPercent) || 0) / 100);
+        const tRate = (isSellerComposition || forceZeroTax) ? 0 : (Number(it.taxRate) || 0);
+        const tAmt = (isSellerComposition || forceZeroTax) ? 0 : Math.round(((sub * tRate) / 100) * 100) / 100;
+        return {
+          ...it,
+          godownId: it.godownId || defGodownId,
+          stockDeductionQty: Number(it.quantity) || 0,
+          taxRate: tRate,
+          taxAmount: tAmt,
+          totalAmount: Math.round((sub + tAmt) * 100) / 100,
+        };
+      });
+
+      const grossSubtotal = Math.round(sanitizedItems.reduce((acc, c) => acc + (Number(c.quantity) || 0) * (Number(c.rate) || 0), 0) * 100) / 100;
+      const totalDiscount = Math.round(sanitizedItems.reduce((acc, c) => acc + (Number(c.quantity) || 0) * (Number(c.rate) || 0) * ((Number(c.discountPercent) || 0) / 100), 0) * 100) / 100;
+      const totalTaxVal = (isSellerComposition || forceZeroTax)
+        ? 0
+        : Math.round(sanitizedItems.reduce((acc, c) => acc + (Number(c.taxAmount) || 0), 0) * 100) / 100;
+      const isInter = (isSellerComposition || forceZeroTax) ? false : Boolean(imp.isInterState);
+      const cgstAmt = isInter ? 0 : Math.round((totalTaxVal / 2) * 100) / 100;
+      const sgstAmt = isInter ? 0 : Math.round((totalTaxVal - cgstAmt) * 100) / 100;
+      const igstAmt = isInter ? totalTaxVal : 0;
+      const rOff = Number(imp.roundOff) || 0;
+      const grandTot = Math.max(0, Math.round((grossSubtotal - totalDiscount + cgstAmt + sgstAmt + igstAmt + rOff) * 100) / 100);
+      const invType = (isSellerComposition || forceZeroTax || totalTaxVal <= 0) ? 'EXEMPT' : 'TAX_INVOICE';
+      const resolvedGstin = (imp.partyGstin || matchedParty?.gstin || '').trim().toUpperCase();
+
+      const newInvoice: SalesInvoice = {
+        id: `inv_${Date.now()}_${i}_${Math.random().toString(36).slice(2, 6)}`,
+        invoiceNumber: finalInvNo,
+        date: imp.date,
+        dueDate: imp.dueDate && imp.dueDate >= imp.date ? imp.dueDate : imp.date,
+        invoiceType: invType,
+        godownId: defGodownId,
+        godownName: defGodown?.name || 'Main Godown',
+        partyId: imp.partyId,
+        partyName: matchedParty?.name || imp.partyName || imp.createdVendorName || 'Customer',
+        partyGstin: resolvedGstin && resolvedGstin !== 'URP' ? resolvedGstin : 'URP',
+        partyGstCategory: resolvedGstin && resolvedGstin !== 'URP' && resolvedGstin.length === 15 ? 'REGULAR' : 'UNREGISTERED',
+        partyAddress: matchedParty?.address || '',
+        partyState: matchedParty?.state || baseData.company.state,
+        placeOfSupply: matchedParty?.state || baseData.company.state,
+        isInterState: isInter,
+        items: sanitizedItems,
+        subtotal: grossSubtotal,
+        totalDiscount,
+        cgstAmount: cgstAmt,
+        sgstAmount: sgstAmt,
+        igstAmount: igstAmt,
+        cessAmount: 0,
+        totalTax: totalTaxVal,
+        roundOff: rOff,
+        registrationTypeAtSupply:
+          invType === 'TAX_INVOICE' && activeTaxProfile.gstRegistrationType === 'UNREGISTERED'
+            ? 'REGULAR'
+            : activeTaxProfile.gstRegistrationType,
+        grandTotal: grandTot,
+        amountPaid: 0,
+        paymentMode: 'CREDIT',
+        paymentAccountId: undefined,
+        showAdvanceOnInvoice: false,
+        status: 'UNPAID',
+        notes: imp.notes || 'Imported via AI Bill Importer',
+        isRecurring: false,
+        frequency: 'NONE',
+        shippingName: matchedParty?.name || imp.partyName || 'Customer',
+        shippingGstin: resolvedGstin && resolvedGstin !== 'URP' ? resolvedGstin : 'URP',
+        shippingAddress: matchedParty?.address || '',
+        shippingState: matchedParty?.state || baseData.company.state,
+      };
+
+      syntheticInvoices.unshift(newInvoice);
+      const saveFn = latestOnSaveInvoiceRef.current;
+      if (saveFn) {
+        saveFn(newInvoice, { autoPrint: false });
+        await waitForNextInvoiceCommit();
+      } else {
+        const snapshot = latestDataRef.current;
+        const nextSnap: AppData = { ...snapshot, invoices: [newInvoice, ...(snapshot.invoices || [])] };
+        saveAppData(nextSnap, undefined, { immediate: true });
+        window.dispatchEvent(new Event('sna_data_saved'));
+      }
+      savedCount++;
+    }
+
+    setShowSalesPdfImporter(false);
+    setActiveSubTab('INVOICES');
+    setSalesBatchNotice(
+      isHindi
+        ? `✅ सफलतापूर्वक ${savedCount} सेल्स इनवॉइस पोस्ट किए गए (ग्राहक लेजर ऑटो-अपडेटेड)!`
+        : `✅ Created ${savedCount} Sales Invoice${savedCount > 1 ? 's' : ''} cleanly (Customer & Sales Ledgers auto-updated).`
+    );
+    setTimeout(() => setSalesBatchNotice(null), 9000);
+  }, [isHindi, recordImportedItem, recordImportedParty, waitForNextInvoiceCommit]);
 
   // Sales Orders state (stored on AppData.salesOrders inside existing storage key — zero ledger/GST/stock impact until converted)
   const readSalesOrdersFromStorage = React.useCallback((fallbackOrders?: SalesOrder[]): SalesOrder[] => {
@@ -777,14 +1040,36 @@ export const InvoiceList: React.FC<InvoiceListProps> = ({
                 <span>{isHindi ? 'क्रेडिट नोट' : 'Credit Note'}</span>
               </button>
             ) : perms.canCreateEditTransactions ? (
-              <button
-                type="button"
-                onClick={onOpenCreateModal}
-                className="flex items-center gap-1 bg-indigo-600 hover:bg-indigo-500 text-white hv-keep-white font-bold text-xs px-3 py-1.5 rounded-lg shadow-sm transition cursor-pointer whitespace-nowrap"
-              >
-                <Plus className="w-3.5 h-3.5" />
-                <span>{isHindi ? 'नया इनवॉइस' : 'New Invoice'}</span>
-              </button>
+              <>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!allowAiScanner) {
+                      onUpgradePlan?.();
+                      return;
+                    }
+                    setShowSalesPdfImporter(true);
+                  }}
+                  className="flex items-center gap-1.5 bg-gradient-to-r from-amber-600 to-amber-700 hover:from-amber-500 hover:to-amber-600 text-white hv-keep-white font-bold text-xs px-2.5 py-1.5 rounded-lg shadow-sm transition cursor-pointer whitespace-nowrap"
+                  title={!allowAiScanner ? (aiScannerLockReason === 'AMC_EXPIRED' ? 'Optional Annual AMC Renewal Required' : 'Business Pro Edition Required') : (isHindi ? 'PDF / फोटो बैच (25 बिल) एवं तेज़ मंथ-एंड ग्रिड से सेल्स इनवॉइस बनाएँ' : 'AI PDF / Photo Batch Scanner (Up to 25) & Rapid Month-End Grid')}
+                >
+                  <Sparkles className="w-3.5 h-3.5 text-amber-100" />
+                  <span>{isHindi ? 'AI PDF बिल' : 'AI PDF Bill'}</span>
+                  {!allowAiScanner && (
+                    <span className="text-[9px] bg-black/30 px-1 py-0.2 rounded font-black">
+                      {aiScannerLockReason === 'AMC_EXPIRED' ? 'AMC' : 'PRO'}
+                    </span>
+                  )}
+                </button>
+                <button
+                  type="button"
+                  onClick={onOpenCreateModal}
+                  className="flex items-center gap-1 bg-indigo-600 hover:bg-indigo-500 text-white hv-keep-white font-bold text-xs px-3 py-1.5 rounded-lg shadow-sm transition cursor-pointer whitespace-nowrap"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>{isHindi ? 'नया इनवॉइस' : 'New Invoice'}</span>
+                </button>
+              </>
             ) : null}
           </div>
         }
@@ -976,6 +1261,22 @@ export const InvoiceList: React.FC<InvoiceListProps> = ({
           </div>
         }
       />
+
+      {salesBatchNotice && (
+        <div className="hv-pill-emerald border rounded-xl px-3.5 py-2 flex items-center justify-between gap-2 text-xs font-bold shadow-sm">
+          <div className="flex items-center gap-2">
+            <CheckCircle2 className="w-4 h-4 shrink-0" />
+            <span>{salesBatchNotice}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setSalesBatchNotice(null)}
+            className="opacity-80 hover:opacity-100 px-1.5 py-0.5 rounded cursor-pointer"
+          >
+            ✕
+          </button>
+        </div>
+      )}
 
       {/* Ultra-Slim 1-Row KPI Summary Strip */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
@@ -2861,6 +3162,29 @@ export const InvoiceList: React.FC<InvoiceListProps> = ({
             setShowSoModal(false);
             setEditingSo(null);
           }}
+        />
+      )}
+
+      {/* AI PDF / Photo Batch & Rapid Grid Importer (Sales Mode) */}
+      {showSalesPdfImporter && (
+        <PurchaseBillPDFImporter
+          data={importerMergedData}
+          isHindi={isHindi}
+          mode="SALES"
+          allowBatchAndRapidGrid={true}
+          activeUserRole={activeUserRole}
+          allowAiScanner={allowAiScanner}
+          aiScannerLockReason={aiScannerLockReason}
+          onUpgradePlan={onUpgradePlan}
+          onScanVaultUpdated={onScanVaultUpdated}
+          onRecordAuditLog={onRecordAuditLog}
+          onAddParty={recordImportedParty}
+          onAddItem={recordImportedItem}
+          onClose={() => setShowSalesPdfImporter(false)}
+          onImportComplete={(imported) => {
+            void handlePostImportedSalesBills([imported]);
+          }}
+          onBatchImportComplete={handlePostImportedSalesBills}
         />
       )}
     </div>

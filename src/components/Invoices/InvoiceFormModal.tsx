@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { X, Plus, Trash2, Calculator, Receipt, UserPlus, Building2, Calendar, Truck, ChevronDown, ChevronUp, PackagePlus, AlertCircle, Warehouse, Smartphone, ScanBarcode, ShieldCheck, Check, Gem } from 'lucide-react';
-import { AppData, SalesInvoice, SalesOrder, InvoiceItem, PartyMaster, ItemMaster, InvoiceType, InvoiceStatus, SerialImeiEntry, JewelleryMetalType, MakingChargeType, OldGoldExchangeDetails, DeliveryChallanStatus, DeliveryChallanReason } from '../../types';
+import { X, Plus, Trash2, Calculator, Receipt, UserPlus, Building2, Calendar, Truck, ChevronDown, ChevronUp, PackagePlus, AlertCircle, Warehouse, Smartphone, ScanBarcode, ShieldCheck, Check, Gem, Sparkles } from 'lucide-react';
+import { AppData, SalesInvoice, SalesOrder, InvoiceItem, PartyMaster, ItemMaster, InvoiceType, InvoiceStatus, SerialImeiEntry, JewelleryMetalType, MakingChargeType, OldGoldExchangeDetails, DeliveryChallanStatus, DeliveryChallanReason, UserRole } from '../../types';
 import { formatCurrency } from '../../utils/storage';
 import {
   generateNextNumber,
@@ -31,6 +31,7 @@ import { QuickAddPartyModal } from '../Common/QuickAddPartyModal';
 import { QuickAddStockItemModal } from '../Common/QuickAddStockItemModal';
 import { SearchableItemSelect } from '../Common/SearchableItemSelect';
 import { SearchablePartySelect } from '../Common/SearchablePartySelect';
+import { PurchaseBillPDFImporter, ImportedBillPayload } from '../Purchases/PurchaseBillPDFImporter';
 import {
   SMART_CONTROL_CENTER_UPDATED_EVENT,
   SmartControlCenterSettings,
@@ -72,6 +73,12 @@ interface InvoiceFormModalProps {
   existingSalesOrders?: SalesOrder[];
   onSaveSalesOrder?: (so: SalesOrder) => void;
   prefillFromSalesOrder?: SalesOrder | null;
+  activeUserRole?: UserRole;
+  allowAiScanner?: boolean;
+  aiScannerLockReason?: 'NONE' | 'PLAN_UPGRADE' | 'AMC_EXPIRED' | 'TRIAL_EXPIRED';
+  onUpgradePlan?: () => void;
+  onScanVaultUpdated?: () => void;
+  onRecordAuditLog?: (action: string, details: string) => void;
 }
 
 export const InvoiceFormModal: React.FC<InvoiceFormModalProps> = ({
@@ -88,6 +95,12 @@ export const InvoiceFormModal: React.FC<InvoiceFormModalProps> = ({
   existingSalesOrders,
   onSaveSalesOrder,
   prefillFromSalesOrder,
+  activeUserRole,
+  allowAiScanner = true,
+  aiScannerLockReason = 'NONE',
+  onUpgradePlan,
+  onScanVaultUpdated,
+  onRecordAuditLog,
 }) => {
   const isSalesOrderMode = documentMode === 'SALES_ORDER';
   const allSalesOrdersForForm = existingSalesOrders || data.salesOrders || [];
@@ -137,10 +150,30 @@ export const InvoiceFormModal: React.FC<InvoiceFormModalProps> = ({
     ? editingInvoice.invoiceNumber
     : generateNextNumber(resolvedInitialType === 'DELIVERY_CHALLAN' ? 'DC' : 'INV', data.invoices);
 
-  const customerParties = data.parties.filter(p => p.type !== 'VENDOR');
+  const [newlyImportedParty, setNewlyImportedParty] = useState<PartyMaster | null>(null);
+  const [newlyImportedItems, setNewlyImportedItems] = useState<ItemMaster[]>([]);
+  const [showPdfImporter, setShowPdfImporter] = useState(false);
+  const [importNotice, setImportNotice] = useState<string | null>(null);
+
+  const allKnownParties = React.useMemo(() => {
+    const base = data.parties || [];
+    if (newlyImportedParty && !base.some((p) => p.id === newlyImportedParty.id)) {
+      return [...base, newlyImportedParty];
+    }
+    return base;
+  }, [data.parties, newlyImportedParty]);
+
+  const mergedItemsForModal = React.useMemo(() => {
+    const base = data.items || [];
+    const existingIds = new Set(base.map((it) => it.id));
+    const extras = newlyImportedItems.filter((it) => !existingIds.has(it.id));
+    return extras.length > 0 ? [...base, ...extras] : base;
+  }, [data.items, newlyImportedItems]);
+
+  const customerParties = allKnownParties.filter(p => p.type !== 'VENDOR');
   const initialPartyId = editingInvoice ? editingInvoice.partyId : (sourceOrder?.partyId || '');
   const initialEditingParty = initialPartyId
-    ? data.parties.find(p => p.id === initialPartyId)
+    ? allKnownParties.find(p => p.id === initialPartyId)
     : undefined;
 
   const [invoiceNumber, setInvoiceNumber] = useState(nextInvNo);
@@ -314,7 +347,7 @@ export const InvoiceFormModal: React.FC<InvoiceFormModalProps> = ({
     return cashLedgers[0]?.id || 'acc_cash';
   });
 
-  const selectedParty = partyId ? data.parties.find(p => p.id === partyId) : undefined;
+  const selectedParty = partyId ? allKnownParties.find(p => p.id === partyId) : undefined;
   const selectedGodown = godowns.find(g => g.id === godownId) || godowns[0];
 
   // Shipping & Dispatch / Consignee Details State
@@ -353,7 +386,7 @@ export const InvoiceFormModal: React.FC<InvoiceFormModalProps> = ({
   const handlePartySelect = (newId: string) => {
     setPartyId(newId);
     setConfirmCreditOverride(false);
-    const p = data.parties.find(x => x.id === newId);
+    const p = allKnownParties.find(x => x.id === newId);
     if (p) {
       const cleanGstin = p.gstin && p.gstin !== 'URP' ? p.gstin.trim().toUpperCase() : '';
       const nextFormType = mapPartyCategoryToFormType(p.gstCategory, cleanGstin);
@@ -1314,16 +1347,52 @@ export const InvoiceFormModal: React.FC<InvoiceFormModalProps> = ({
                     : (isHindi ? 'नया जीएसटी सेल इनवॉइस बनाएँ' : 'Create New Sales Invoice'))}
             </h3>
           </div>
-          <button
-            onClick={onClose}
-            className="p-1.5 text-[var(--text-muted)] hover:text-[var(--text-primary)] bg-[var(--bg-surface)] rounded-lg hover:bg-[var(--hover-surface)] border border-[var(--border-primary)] transition shrink-0"
-          >
-            <X className="w-4 h-4" />
-          </button>
+          <div className="flex items-center gap-2 shrink-0">
+            {!isSalesOrderMode && !editingInvoice && (
+              <button
+                type="button"
+                onClick={() => {
+                  if (!allowAiScanner) {
+                    onUpgradePlan?.();
+                    return;
+                  }
+                  setShowPdfImporter(true);
+                }}
+                className="flex items-center gap-1.5 bg-gradient-to-r from-amber-600 to-amber-700 hover:from-amber-500 hover:to-amber-600 text-white hv-keep-white font-bold text-xs px-2.5 py-1.5 rounded-lg shadow-sm transition cursor-pointer whitespace-nowrap"
+                title={!allowAiScanner ? (aiScannerLockReason === 'AMC_EXPIRED' ? 'Optional Annual AMC Renewal Required' : 'Business Pro Edition Required') : (isHindi ? 'PDF या फोटो बिल से ग्राहक व आइटम स्वतः भरें' : 'Scan PDF / Photo Bill to auto-fill Customer & Items')}
+              >
+                <Sparkles className="w-3.5 h-3.5 text-amber-100" />
+                <span>{isHindi ? 'AI PDF बिल' : 'AI PDF Bill'}</span>
+                {!allowAiScanner && (
+                  <span className="text-[9px] bg-black/30 px-1 py-0.2 rounded font-black">
+                    {aiScannerLockReason === 'AMC_EXPIRED' ? 'AMC' : 'PRO'}
+                  </span>
+                )}
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={onClose}
+              className="p-1.5 text-[var(--text-muted)] hover:text-[var(--text-primary)] bg-[var(--bg-surface)] rounded-lg hover:bg-[var(--hover-surface)] border border-[var(--border-primary)] transition shrink-0"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
         </div>
 
         {/* Invoice Form Body */}
         <form onSubmit={handleSubmit} className="p-2.5 sm:p-3 overflow-y-auto space-y-2.5 text-xs">
+          {importNotice && (
+            <div className="p-2.5 hv-pill-emerald border rounded-xl font-bold flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Sparkles className="w-4 h-4 shrink-0" />
+                <span>{importNotice}</span>
+              </div>
+              <button type="button" onClick={() => setImportNotice(null)} className="opacity-80 hover:opacity-100 cursor-pointer">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          )}
           {validationError && (
             <div className="p-2.5 hv-pill-rose border rounded-xl font-bold flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
@@ -2213,7 +2282,7 @@ export const InvoiceFormModal: React.FC<InvoiceFormModalProps> = ({
                         ) : (
                           <>
                             <SearchableItemSelect
-                              items={data.items}
+                              items={mergedItemsForModal}
                               selectedItemId={line.itemId}
                               selectedItemName={line.itemName}
                               onSelectItem={(master) => handleItemSelect(line.id, master.id)}
@@ -3463,6 +3532,104 @@ export const InvoiceFormModal: React.FC<InvoiceFormModalProps> = ({
           );
         })()}
       </div>
+
+      {/* AI PDF / Photo Bill Scanner Modal for Single Sales Invoice Pre-fill */}
+      {showPdfImporter && (
+        <PurchaseBillPDFImporter
+          data={{ ...data, parties: allKnownParties, items: mergedItemsForModal }}
+          isHindi={isHindi}
+          mode="SALES"
+          allowBatchAndRapidGrid={false}
+          activeUserRole={activeUserRole}
+          allowAiScanner={allowAiScanner}
+          aiScannerLockReason={aiScannerLockReason}
+          onUpgradePlan={onUpgradePlan}
+          onScanVaultUpdated={onScanVaultUpdated}
+          onRecordAuditLog={onRecordAuditLog}
+          onAddParty={(party) => {
+            setNewlyImportedParty(party);
+            onAddParty?.(party);
+          }}
+          onAddItem={(item) => {
+            setNewlyImportedItems((prev) => (prev.some((x) => x.id === item.id) ? prev : [...prev, item]));
+            onAddItem?.(item);
+          }}
+          onClose={() => setShowPdfImporter(false)}
+          onImportComplete={(imported: ImportedBillPayload) => {
+            setShowPdfImporter(false);
+            if (imported.newParty) {
+              setNewlyImportedParty(imported.newParty);
+            }
+            if (imported.newItems && imported.newItems.length > 0) {
+              setNewlyImportedItems(imported.newItems);
+            }
+            const matched = imported.newParty || allKnownParties.find((p) => p.id === imported.partyId);
+            const cleanGstin = (imported.partyGstin || matched?.gstin || '').trim().toUpperCase();
+            const validGstin = cleanGstin && cleanGstin !== 'URP' ? cleanGstin : '';
+            const nextGstFormType: PartyGstFormType = validGstin
+              ? mapPartyCategoryToFormType(matched?.gstCategory, validGstin)
+              : 'UNREGISTERED';
+
+            setPartyId(imported.partyId);
+            setPartyGstinInput(validGstin);
+            setPartyGstType(nextGstFormType);
+            setConfirmCreditOverride(false);
+
+            const scannedNo = (imported.supplierInvoiceNo || '').trim();
+            const isDupNo = Boolean(
+              scannedNo &&
+              data.invoices.some((inv) => inv.invoiceNumber.trim().toLowerCase() === scannedNo.toLowerCase())
+            );
+            if (scannedNo && !isDupNo) {
+              setInvoiceNumber(scannedNo);
+            } else if (scannedNo) {
+              setReferenceNo(scannedNo);
+            }
+
+            if (imported.date) {
+              setDate(imported.date);
+              if (imported.dueDate && imported.dueDate >= imported.date) {
+                setDueDate(imported.dueDate);
+              } else {
+                setDueDate(imported.date);
+              }
+              setDueDateManuallyEdited(true);
+            }
+
+            const populatedItems = (imported.items || []).map((it) => ({
+              ...it,
+              godownId: it.godownId || godownId,
+              stockDeductionQty: Number(it.quantity) || 0,
+              taxRate: isSellerComposition ? 0 : (Number(it.taxRate) || 0),
+              taxAmount: isSellerComposition ? 0 : (Number(it.taxAmount) || 0),
+              totalAmount: isSellerComposition
+                ? Math.round(((Number(it.quantity) || 0) * (Number(it.rate) || 0) * (1 - (Number(it.discountPercent) || 0) / 100)) * 100) / 100
+                : (Number(it.totalAmount) || 0),
+            }));
+            if (populatedItems.length > 0) {
+              setItems(populatedItems);
+              if (!docTypeManuallySet && invoiceType !== 'DELIVERY_CHALLAN' && invoiceType !== 'PROFORMA' && invoiceType !== 'EXPORT') {
+                setInvoiceType(resolveAutoInvoiceType(nextGstFormType, populatedItems));
+              }
+            }
+            if (imported.notes) {
+              setNotes(imported.notes);
+            }
+            if (sameAsBilling && (matched || imported.partyName)) {
+              setShippingName(matched?.name || imported.partyName || '');
+              setShippingGstin(validGstin || 'URP');
+              setShippingAddress(matched?.address || '');
+              setShippingState(matched?.state || '');
+            }
+
+            setImportNotice(
+              isHindi
+                ? `✨ PDF / फोटो से "${matched?.name || imported.partyName || 'Customer'}" व ${populatedItems.length} आइटम भर दिए गए — जाँच कर सेव करें!`
+                : `✨ Auto-filled ${populatedItems.length} item${populatedItems.length !== 1 ? 's' : ''} for "${matched?.name || imported.partyName || 'Customer'}"${isDupNo ? ` (Invoice # "${scannedNo}" already exists — kept next # & stored original in Reference #)` : ''} — review & save!`
+            );
+          }}
+        />
+      )}
     </div>
   );
 };

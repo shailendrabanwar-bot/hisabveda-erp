@@ -1,5 +1,5 @@
-import React, { useState, useRef, useEffect, useCallback } from 'react';
-import { UploadCloud, FileText, Sparkles, CheckCircle2, AlertCircle, X, Loader2, Building2, PackageCheck, Plus, Trash2, ArrowLeft, RefreshCw, ShieldAlert, ShieldCheck, Lock, Download, Clock, Info, Eye, EyeOff } from 'lucide-react';
+import React, { useState, useRef, useEffect, useCallback, useMemo } from 'react';
+import { UploadCloud, FileText, Sparkles, CheckCircle2, AlertCircle, X, Loader2, Building2, PackageCheck, Plus, Trash2, ArrowLeft, RefreshCw, ShieldAlert, ShieldCheck, Lock, Download, Clock, Info, Eye, EyeOff, Layers, Zap, FileSpreadsheet, Image as ImageIcon } from 'lucide-react';
 import * as pdfjsLib from 'pdfjs-dist';
 import pdfjsWorker from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import { AppData, PartyMaster, ItemMaster, InvoiceItem, UserRole, TempScanVaultRecord } from '../../types';
@@ -37,9 +37,34 @@ if (typeof window !== 'undefined') {
   pdfjsLib.GlobalWorkerOptions.workerSrc = pdfjsWorker;
 }
 
+export interface ImportedBillPayload {
+  partyId: string;
+  supplierInvoiceNo: string;
+  date: string;
+  dueDate: string;
+  items: InvoiceItem[];
+  roundOff?: number;
+  notes: string;
+  createdVendorName?: string;
+  createdItemsCount?: number;
+  newParty?: PartyMaster;
+  newItems?: ItemMaster[];
+  partyName?: string;
+  partyGstin?: string;
+  isInterState?: boolean;
+  subtotal?: number;
+  totalTax?: number;
+  cgstAmount?: number;
+  sgstAmount?: number;
+  igstAmount?: number;
+  grandTotal?: number;
+}
+
 interface PurchaseBillPDFImporterProps {
   data: AppData;
   isHindi: boolean;
+  mode?: 'PURCHASE' | 'SALES';
+  allowBatchAndRapidGrid?: boolean;
   activeUserRole?: UserRole;
   allowAiScanner?: boolean;
   aiScannerLockReason?: 'NONE' | 'PLAN_UPGRADE' | 'AMC_EXPIRED' | 'TRIAL_EXPIRED';
@@ -48,19 +73,8 @@ interface PurchaseBillPDFImporterProps {
   onRecordAuditLog?: (action: string, details: string) => void;
   onAddParty: (party: PartyMaster) => void;
   onAddItem: (item: ItemMaster) => void;
-  onImportComplete: (importedBill: {
-    partyId: string;
-    supplierInvoiceNo: string;
-    date: string;
-    dueDate: string;
-    items: InvoiceItem[];
-    roundOff?: number;
-    notes: string;
-    createdVendorName?: string;
-    createdItemsCount?: number;
-    newParty?: PartyMaster;
-    newItems?: ItemMaster[];
-  }) => void;
+  onImportComplete: (importedBill: ImportedBillPayload) => void;
+  onBatchImportComplete?: (importedBills: ImportedBillPayload[]) => Promise<void> | void;
   onClose: () => void;
 }
 
@@ -95,7 +109,43 @@ export interface ReviewBillData {
   additionalCharges: ReviewAdditionalCharge[];
   roundOff: number;
   notes: string;
+  detectedTaxable?: number;
+  detectedGstPercent?: number;
+  detectedGrandTotal?: number;
 }
+
+export interface BatchQueuedBill {
+  id: string;
+  fileName: string;
+  isPdf: boolean;
+  previewUrl?: string;
+  status: 'QUEUED' | 'SCANNING' | 'READY' | 'NEEDS_REVIEW';
+  parseSource: 'LOCAL_PDF' | 'LOCAL_OCR' | 'AI_VISION' | 'MANUAL_FALLBACK';
+  invoiceNo: string;
+  date: string;
+  partyName: string;
+  gstin: string;
+  taxableAmount: number;
+  gstPercent: number;
+  roundOff: number;
+  notes: string;
+  detailedReview?: ReviewBillData;
+  detailedSignature?: string;
+  ocrRawText?: string;
+  statusHint?: string;
+}
+
+export interface RapidGridRow {
+  id: string;
+  date: string;
+  billNo: string;
+  partyName: string;
+  gstin: string;
+  taxableAmount: string;
+  gstPercent: number;
+}
+
+const MAX_BATCH_FILES = 25;
 
 const VALID_GST_SLABS = [0, 5, 12, 18, 28] as const;
 
@@ -1706,6 +1756,37 @@ export function parseInvoiceTextLocally(pdfText: string, _fileName: string): Rev
     }
   }
 
+  let itemsTaxable = 0;
+  let itemsTax = 0;
+  parsedItems.forEach((it) => {
+    const gross = (Number(it.quantity) || 0) * (Number(it.rate) || 0);
+    const net = gross * (1 - (Number(it.discountPercent) || 0) / 100);
+    itemsTaxable += net;
+    itemsTax += net * ((Number(it.taxRate) || 0) / 100);
+  });
+  additionalCharges.forEach((ch) => {
+    const amt = Number(ch.amount) || 0;
+    itemsTaxable += amt;
+    itemsTax += amt * ((Number(ch.gstPercent) || 0) / 100);
+  });
+
+  let detectedTaxable = Math.round(itemsTaxable * 100) / 100;
+  let detectedGstPercent = explicitTaxPct !== null ? explicitTaxPct : 18;
+  if (itemsTaxable > 0) {
+    detectedGstPercent = sanitizeGstRate((itemsTax / itemsTaxable) * 100, explicitTaxPct ?? 18);
+  } else if (totalHsnTaxable > 0) {
+    detectedTaxable = Math.round(totalHsnTaxable * 100) / 100;
+    detectedGstPercent = totalTax > 0 ? sanitizeGstRate((totalTax / totalHsnTaxable) * 100, explicitTaxPct ?? 18) : (explicitTaxPct ?? 18);
+  } else if (grandTotal > 0) {
+    if (totalTax > 0 && grandTotal > totalTax) {
+      detectedTaxable = Math.round((grandTotal - totalTax - roundOff) * 100) / 100;
+      detectedGstPercent = sanitizeGstRate((totalTax / Math.max(1, detectedTaxable)) * 100, explicitTaxPct ?? 18);
+    } else {
+      detectedGstPercent = explicitTaxPct ?? 18;
+      detectedTaxable = Math.round(((grandTotal - roundOff) / (1 + detectedGstPercent / 100)) * 100) / 100;
+    }
+  }
+
   return {
     supplierName,
     supplierGstin,
@@ -1718,6 +1799,9 @@ export function parseInvoiceTextLocally(pdfText: string, _fileName: string): Rev
     items: parsedItems,
     additionalCharges,
     roundOff,
+    detectedTaxable: Math.max(0, detectedTaxable),
+    detectedGstPercent,
+    detectedGrandTotal: grandTotal > 0 ? grandTotal : Math.round((Math.max(0, detectedTaxable) * (1 + detectedGstPercent / 100) + roundOff) * 100) / 100,
     notes: grandTotal > 0
       ? `Imported locally from PDF (Detected Grand Total: ₹${grandTotal.toLocaleString('en-IN')})`
       : 'Imported locally from Purchase Bill PDF'
@@ -1727,6 +1811,8 @@ export function parseInvoiceTextLocally(pdfText: string, _fileName: string): Rev
 export const PurchaseBillPDFImporter: React.FC<PurchaseBillPDFImporterProps> = ({
   data,
   isHindi,
+  mode = 'PURCHASE',
+  allowBatchAndRapidGrid = true,
   activeUserRole = 'ADMIN',
   allowAiScanner = true,
   aiScannerLockReason = 'NONE',
@@ -1736,9 +1822,14 @@ export const PurchaseBillPDFImporter: React.FC<PurchaseBillPDFImporterProps> = (
   onAddParty,
   onAddItem,
   onImportComplete,
+  onBatchImportComplete,
   onClose
 }) => {
+  const isSalesMode = mode === 'SALES';
+  const partyLabel = isSalesMode ? (isHindi ? 'ग्राहक (Customer)' : 'Customer') : (isHindi ? 'सप्लायर / वेंडर (Vendor)' : 'Supplier / Vendor');
+  const docLabel = isSalesMode ? (isHindi ? 'सेल इनवॉइस' : 'Sales Invoice') : (isHindi ? 'परचेज बिल' : 'Purchase Bill');
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const batchAddInputRef = useRef<HTMLInputElement>(null);
   const lastUploadedFileRef = useRef<File | null>(null);
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -1749,6 +1840,72 @@ export const PurchaseBillPDFImporter: React.FC<PurchaseBillPDFImporterProps> = (
   const [activeScanId, setActiveScanId] = useState<string | null>(null);
   const activeScanIdRef = useRef<string | null>(null);
   const [localScans, setLocalScans] = useState<TempScanVaultRecord[]>([]);
+
+  const fyRangeForDefaults = getFinancialYearRange(data.company.financialYearStart);
+  const todayIsoDefault = new Date().toISOString().split('T')[0];
+  const activeDefaultDate = isDateInFinancialYear(todayIsoDefault, fyRangeForDefaults.fyStart)
+    ? todayIsoDefault
+    : fyRangeForDefaults.fyEnd;
+
+  // Multi-Tab + Batch Queue (Up to 25 PDFs/Photos) + Rapid Month-End Entry Grid States
+  const [importerTab, setImporterTab] = useState<'BULK_SCAN' | 'RAPID_GRID'>('BULK_SCAN');
+  const [isDragOver, setIsDragOver] = useState(false);
+  const [batchRows, setBatchRows] = useState<BatchQueuedBill[]>([]);
+  const [batchScanning, setBatchScanning] = useState(false);
+  const [batchProgress, setBatchProgress] = useState<{ current: number; total: number; fileName: string } | null>(null);
+  const [batchError, setBatchError] = useState<string | null>(null);
+  const [batchSaving, setBatchSaving] = useState(false);
+  const [previewBatchRow, setPreviewBatchRow] = useState<BatchQueuedBill | null>(null);
+  const [editingBatchRowId, setEditingBatchRowId] = useState<string | null>(null);
+  const batchPreviewUrlsRef = useRef<string[]>([]);
+
+  const createBlankRapidRow = useCallback((dateVal: string, gstVal: number): RapidGridRow => ({
+    id: `rapid_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+    date: dateVal,
+    billNo: '',
+    partyName: '',
+    gstin: '',
+    taxableAmount: '',
+    gstPercent: gstVal,
+  }), []);
+
+  const [rapidDefaultDate, setRapidDefaultDate] = useState<string>(activeDefaultDate);
+  const [rapidDefaultGst, setRapidDefaultGst] = useState<number>(18);
+  const [rapidRows, setRapidRows] = useState<RapidGridRow[]>(() =>
+    Array.from({ length: 6 }, () => ({
+      id: `rapid_init_${Math.random().toString(36).slice(2, 9)}`,
+      date: activeDefaultDate,
+      billNo: '',
+      partyName: '',
+      gstin: '',
+      taxableAmount: '',
+      gstPercent: 18,
+    }))
+  );
+  const [rapidError, setRapidError] = useState<string | null>(null);
+  const [rapidSaving, setRapidSaving] = useState(false);
+  const rapidBillNoInputRefs = useRef<Record<string, HTMLInputElement | null>>({});
+
+  const modeFilteredParties = useMemo(
+    () =>
+      (data.parties || []).filter((p) =>
+        isSalesMode ? p.type !== 'VENDOR' : p.type === 'VENDOR' || p.type === 'BOTH'
+      ),
+    [data.parties, isSalesMode]
+  );
+
+  useEffect(() => {
+    return () => {
+      batchPreviewUrlsRef.current.forEach((url) => {
+        try {
+          URL.revokeObjectURL(url);
+        } catch {
+          // ignore
+        }
+      });
+      batchPreviewUrlsRef.current = [];
+    };
+  }, []);
 
   const purgeCurrentPurchaseScan = useCallback(async () => {
     const currentId = activeScanIdRef.current;
@@ -1850,7 +2007,7 @@ export const PurchaseBillPDFImporter: React.FC<PurchaseBillPDFImporterProps> = (
 
   const fyRange = getFinancialYearRange(data.company.financialYearStart);
   const isReviewDateInFY = reviewData ? isDateInFinancialYear(reviewData.invoiceDate, fyRange.fyStart) : true;
-  const liveBuyerVerification = reviewData
+  const liveBuyerVerification = !isSalesMode && reviewData
     ? verifyPurchaseInvoiceBuyer({
         buyerName: reviewData.buyerName,
         buyerGstin: reviewData.buyerGstin,
@@ -1859,6 +2016,39 @@ export const PurchaseBillPDFImporter: React.FC<PurchaseBillPDFImporterProps> = (
         isDemoMode: isWorkspaceDemoMode
       })
     : null;
+
+  const adaptReviewForMode = useCallback(
+    (raw: ReviewBillData): ReviewBillData => {
+      if (!isSalesMode) return raw;
+      const compNameNorm = String(data.company?.name || '').trim().toLowerCase();
+      const suppNorm = String(raw.supplierName || '').trim().toLowerCase();
+      const fallbackPartyName =
+        raw.buyerName && raw.buyerName.trim()
+          ? raw.buyerName.trim()
+          : suppNorm && compNameNorm && !suppNorm.includes(compNameNorm) && !compNameNorm.includes(suppNorm)
+            ? raw.supplierName.trim()
+            : '';
+      const compGstinNorm = normalizeGstinValue(data.company?.gstin);
+      const rawSuppGstin = normalizeGstinValue(raw.supplierGstin);
+      const fallbackPartyGstin =
+        raw.buyerGstin && normalizeGstinValue(raw.buyerGstin) !== compGstinNorm
+          ? normalizeGstinValue(raw.buyerGstin)
+          : rawSuppGstin && rawSuppGstin !== compGstinNorm
+            ? rawSuppGstin
+            : '';
+      return {
+        ...raw,
+        supplierName: fallbackPartyName,
+        supplierGstin: fallbackPartyGstin,
+        buyerName: data.company?.name || raw.buyerName || '',
+        buyerGstin: compGstinNorm || raw.buyerGstin || '',
+        notes: raw.notes
+          ? raw.notes.replace(/Purchase Bill/gi, 'Sales Invoice')
+          : 'Imported via AI Sales Bill Scanner',
+      };
+    },
+    [isSalesMode, data.company?.name, data.company?.gstin]
+  );
 
   const processPurchaseFile = async (file: File, options?: { forceAi?: boolean; forceOcr?: boolean }) => {
     const forceAi = Boolean(options?.forceAi);
@@ -2492,27 +2682,31 @@ export const PurchaseBillPDFImporter: React.FC<PurchaseBillPDFImporterProps> = (
       setOverrideConfirmed(false);
       setOverrideReason('');
 
-      // Check Buyer-Company Verification Guard before allowing import review
-      const buyerCheck = verifyPurchaseInvoiceBuyer({
-        buyerName: parsed.buyerName,
-        buyerGstin: parsed.buyerGstin,
-        activeCompany: data.company,
-        userEmail: activeUserEmail,
-        isDemoMode: isWorkspaceDemoMode
-      });
+      const adaptedParsed = adaptReviewForMode(parsed);
 
-      if (buyerCheck.status === 'MISMATCH') {
-        if (buyerCheck.allowPreviewBypass) {
-          setAdminOverrideRecord({
-            overriddenByRole: buyerCheck.previewBypassMode || 'SUPER_ADMIN',
-            reason: buyerCheck.previewBypassReason || 'Non-blocking preview import enabled for Super Admin / Demo mode',
-            verifiedAtIso: new Date().toISOString()
-          });
-        } else {
-          setReviewData(null);
-          setPendingMismatchReview(parsed);
-          setMismatchDialogVerification(buyerCheck);
-          return;
+      // Check Buyer-Company Verification Guard before allowing import review (PURCHASE mode only)
+      if (!isSalesMode) {
+        const buyerCheck = verifyPurchaseInvoiceBuyer({
+          buyerName: adaptedParsed.buyerName,
+          buyerGstin: adaptedParsed.buyerGstin,
+          activeCompany: data.company,
+          userEmail: activeUserEmail,
+          isDemoMode: isWorkspaceDemoMode
+        });
+
+        if (buyerCheck.status === 'MISMATCH') {
+          if (buyerCheck.allowPreviewBypass) {
+            setAdminOverrideRecord({
+              overriddenByRole: buyerCheck.previewBypassMode || 'SUPER_ADMIN',
+              reason: buyerCheck.previewBypassReason || 'Non-blocking preview import enabled for Super Admin / Demo mode',
+              verifiedAtIso: new Date().toISOString()
+            });
+          } else {
+            setReviewData(null);
+            setPendingMismatchReview(adaptedParsed);
+            setMismatchDialogVerification(buyerCheck);
+            return;
+          }
         }
       }
 
@@ -2520,7 +2714,7 @@ export const PurchaseBillPDFImporter: React.FC<PurchaseBillPDFImporterProps> = (
       setPendingMismatchReview(null);
       setMismatchDialogVerification(null);
       setExtractionFailed(false);
-      setReviewData(parsed);
+      setReviewData(adaptedParsed);
 
     } catch (err: any) {
       console.error('Purchase Bill AI Import Error:', err);
@@ -2533,7 +2727,7 @@ export const PurchaseBillPDFImporter: React.FC<PurchaseBillPDFImporterProps> = (
             ? err.message
             : sanitizeUserErrorMessage(
                 err,
-                isHindi ? 'परचेज बिल पार्स नहीं हो सका। कृपया पुनः स्कैन करें या मैन्युअल एंट्री करें।' : 'Unable to parse purchase bill. Please retry scan or enter manually.'
+                isHindi ? 'बिल पार्स नहीं हो सका। कृपया पुनः स्कैन करें या मैन्युअल एंट्री करें।' : 'Unable to parse bill. Please retry scan or enter manually.'
               ),
         isHindi,
       });
@@ -2545,10 +2739,355 @@ export const PurchaseBillPDFImporter: React.FC<PurchaseBillPDFImporterProps> = (
     }
   };
 
+  // Extract a single file for Multi-File Batch Queue (uses PDF.js + 100% Offline Tesseract OCR + optional AI fallback)
+  const extractBatchRowFromFile = async (file: File, rowId: string): Promise<Partial<BatchQueuedBill>> => {
+    const isPdf = file.name.toLowerCase().endsWith('.pdf') || file.type.includes('pdf');
+    const mimeType = file.type || (isPdf ? 'application/pdf' : 'image/jpeg');
+    const arrayBuffer = await file.arrayBuffer();
+    const base64 = uint8ToBase64(new Uint8Array(arrayBuffer));
+
+    let pdfText = '';
+    const pageTexts: string[] = [];
+    const pageImages: string[] = [];
+    let sendBase64 = base64;
+    let sendMimeType = mimeType;
+    let localPdfDoc: any = null;
+
+    const ensurePdfRendered = async (maxPages: number) => {
+      if (!localPdfDoc || pageImages.length > 0) return;
+      const count = Math.min(localPdfDoc.numPages || 0, maxPages);
+      for (let p = 1; p <= count; p++) {
+        try {
+          const page = await localPdfDoc.getPage(p);
+          const viewport = page.getViewport({ scale: count > 2 ? 1.5 : 1.9 });
+          const rawCanvas = document.createElement('canvas');
+          const rawCtx = rawCanvas.getContext('2d');
+          if (!rawCtx) continue;
+          rawCanvas.width = viewport.width;
+          rawCanvas.height = viewport.height;
+          rawCtx.fillStyle = '#ffffff';
+          rawCtx.fillRect(0, 0, rawCanvas.width, rawCanvas.height);
+          await page.render({ canvasContext: rawCtx, viewport, canvas: rawCanvas }).promise;
+          const renderedDataUrl = rawCanvas.toDataURL('image/jpeg', 0.85);
+          if (renderedDataUrl && renderedDataUrl.includes(',')) {
+            pageImages.push(renderedDataUrl);
+          }
+        } catch {
+          // ignore render warning in batch mode
+        }
+      }
+    };
+
+    if (isPdf) {
+      sendMimeType = 'application/pdf';
+      sendBase64 = base64.length <= 14_000_000 ? base64 : '';
+      try {
+        if (typeof window !== 'undefined' && pdfjsLib.GlobalWorkerOptions.workerSrc !== pdfjsWorker) {
+          pdfjsLib.GlobalWorkerOptions.workerSrc = pdfjsWorker;
+        }
+        let pdfDoc: any;
+        try {
+          pdfDoc = await pdfjsLib.getDocument({
+            data: arrayBuffer.slice(0),
+            standardFontDataUrl: 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/standard_fonts/'
+          }).promise;
+        } catch {
+          pdfDoc = await pdfjsLib.getDocument({ data: new Uint8Array(arrayBuffer.slice(0)) }).promise;
+        }
+        localPdfDoc = pdfDoc;
+        for (let p = 1; p <= pdfDoc.numPages; p++) {
+          const page = await pdfDoc.getPage(p);
+          const textContent = await page.getTextContent();
+          const pt = extractPdfPageTextWithLines(textContent.items as any[]);
+          pageTexts.push(pt);
+          pdfText += pt + '\n';
+        }
+      } catch {
+        // ignore pdf parse error
+      }
+    } else {
+      const optimized = await compressImageDataUrlIfLarge(file, base64, sendMimeType);
+      sendBase64 = optimized.base64;
+      sendMimeType = optimized.mimeType;
+      pageImages.push(optimized.dataUrl);
+    }
+
+    const localPdfParsed = pdfText.trim() ? parseInvoiceTextLocally(pdfText, file.name) : null;
+    let bestDraft: ReviewBillData | null = localPdfParsed;
+    let resolvedSource: BatchQueuedBill['parseSource'] = 'LOCAL_PDF';
+    let ocrText = '';
+
+    const needsOcr = !isPdf || pdfText.trim().length <= 180 || !(localPdfParsed && localPdfParsed.items.length > 0 && (localPdfParsed.detectedTaxable || 0) > 0);
+    if (needsOcr) {
+      if (isPdf && pageImages.length === 0) {
+        await ensurePdfRendered(3);
+      }
+      if (pageImages.length > 0) {
+        const ocrPass1 = await runLocalOfflineOcr(
+          pageImages,
+          (_pIdx, _total, pct) => {
+            setBatchProgress((prev) => prev ? { ...prev, fileName: `${file.name} (OCR ${pct}%)` } : prev);
+          },
+          'grayscale'
+        );
+        let bestOcr = ocrPass1;
+        let ocrDraft = ocrPass1.ok && ocrPass1.text.trim() ? parseInvoiceTextLocally(ocrPass1.text, file.name) : null;
+        if (!ocrDraft || (ocrDraft.items.length === 0 && !(ocrDraft.detectedTaxable && ocrDraft.detectedTaxable > 0))) {
+          const ocrPass2 = await runLocalOfflineOcr(pageImages, undefined, 'threshold');
+          if (ocrPass2.ok && ocrPass2.text.trim()) {
+            const draft2 = parseInvoiceTextLocally(ocrPass2.text, file.name);
+            if (!ocrDraft || draft2.items.length > ocrDraft.items.length || (draft2.detectedTaxable || 0) > (ocrDraft.detectedTaxable || 0)) {
+              bestOcr = ocrPass2;
+              ocrDraft = draft2;
+            }
+          }
+        }
+        if (bestOcr.ok && bestOcr.text.trim() && ocrDraft) {
+          ocrText = bestOcr.text;
+          bestDraft = {
+            ...ocrDraft,
+            supplierName: ocrDraft.supplierName || localPdfParsed?.supplierName || '',
+            supplierGstin: ocrDraft.supplierGstin || localPdfParsed?.supplierGstin || '',
+            buyerName: ocrDraft.buyerName || localPdfParsed?.buyerName || '',
+            buyerGstin: ocrDraft.buyerGstin || localPdfParsed?.buyerGstin || '',
+            supplierInvoiceNo:
+              ocrDraft.supplierInvoiceNo && !ocrDraft.supplierInvoiceNo.startsWith('BILL-')
+                ? ocrDraft.supplierInvoiceNo
+                : (localPdfParsed?.supplierInvoiceNo || ocrDraft.supplierInvoiceNo),
+            invoiceDate: ocrDraft.invoiceDate || localPdfParsed?.invoiceDate || activeDefaultDate,
+          };
+          resolvedSource = 'LOCAL_OCR';
+        }
+      }
+    }
+
+    // Silent server AI fallback ONLY if local PDF + Offline OCR extracted neither line items nor detected taxable amount
+    const hasMeaningfulAmount = Boolean(bestDraft && (bestDraft.items.length > 0 || (bestDraft.detectedTaxable || 0) > 0));
+    if (!hasMeaningfulAmount && typeof navigator !== 'undefined' && navigator.onLine !== false) {
+      if (isPdf && !sendBase64 && pageImages.length === 0) {
+        await ensurePdfRendered(4);
+      }
+      const controller = new AbortController();
+      const timeoutId = window.setTimeout(() => controller.abort(), 35000);
+      try {
+        const res = await fetch(resolvePurchaseParseEndpoint(), {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          signal: controller.signal,
+          body: JSON.stringify({ fileBase64: sendBase64, mimeType: sendMimeType, pageImages, text: pdfText, pageTexts })
+        });
+        if (res.ok) {
+          const json = await res.json();
+          if (json?.success && json?.data) {
+            const sd = json.data;
+            const srvItems: ReviewItem[] = (Array.isArray(sd.items) ? sd.items : [])
+              .filter((it: any) => String(it.description || it.itemName || '').trim())
+              .map((it: any, idx: number) => ({
+                id: `bitem_${rowId}_${idx}`,
+                itemName: String(it.description || it.itemName).trim(),
+                hsnSacCode: String(it.hsn || it.hsnSacCode || '').trim(),
+                quantity: Math.max(1, Number(it.quantity) || 1),
+                unit: String(it.unit || 'PCS').toUpperCase(),
+                rate: Number(it.rate) || Number(it.taxableAmount) || 0,
+                discountPercent: Math.max(0, Number(it.discountPercent) || 0),
+                taxRate: sanitizeGstRate(it.gstPercent ?? it.taxRate, 18),
+              }));
+            const srvTotal = Number(sd.grandTotal) || 0;
+            const srvTaxable = srvItems.reduce((s, it) => s + it.quantity * it.rate * (1 - it.discountPercent / 100), 0) || (srvTotal > 0 ? Math.round((srvTotal / 1.18) * 100) / 100 : 0);
+            const srvGst = srvItems[0]?.taxRate ?? 18;
+            bestDraft = {
+              supplierName: String(sd.vendorName || sd.supplierName || bestDraft?.supplierName || '').trim(),
+              supplierGstin: String(sd.gstin || sd.supplierGstin || bestDraft?.supplierGstin || '').toUpperCase().trim(),
+              supplierAddress: String(sd.supplierAddress || '').trim(),
+              buyerName: String(sd.buyerName || sd.billedToName || sd.customerName || bestDraft?.buyerName || '').trim(),
+              buyerGstin: String(sd.buyerGstin || sd.customerGstin || bestDraft?.buyerGstin || '').toUpperCase().trim(),
+              supplierInvoiceNo: String(sd.invoiceNumber || sd.supplierInvoiceNo || bestDraft?.supplierInvoiceNo || '').trim(),
+              invoiceDate: parseFlexibleInvoiceDate(sd.invoiceDate) || bestDraft?.invoiceDate || activeDefaultDate,
+              dueDate: parseFlexibleInvoiceDate(sd.dueDate || sd.invoiceDate) || bestDraft?.invoiceDate || activeDefaultDate,
+              items: srvItems,
+              additionalCharges: [],
+              roundOff: Number(sd.roundOff) || 0,
+              detectedTaxable: Math.round(srvTaxable * 100) / 100,
+              detectedGstPercent: srvGst,
+              detectedGrandTotal: srvTotal || Math.round(srvTaxable * (1 + srvGst / 100) * 100) / 100,
+              notes: 'Extracted via AI Vision Scanner',
+            };
+            resolvedSource = 'AI_VISION';
+          }
+        }
+      } catch {
+        // Silent non-blocking fallback to offline draft
+      } finally {
+        window.clearTimeout(timeoutId);
+      }
+    }
+
+    const baseDraft: ReviewBillData = bestDraft || {
+      supplierName: '',
+      supplierGstin: '',
+      supplierAddress: '',
+      buyerName: '',
+      buyerGstin: '',
+      supplierInvoiceNo: `BILL-${Date.now().toString().slice(-5)}`,
+      invoiceDate: activeDefaultDate,
+      dueDate: activeDefaultDate,
+      items: [],
+      additionalCharges: [],
+      roundOff: 0,
+      detectedTaxable: 0,
+      detectedGstPercent: 18,
+      detectedGrandTotal: 0,
+      notes: 'Manual review alongside attached bill image',
+    };
+
+    const adapted = adaptReviewForMode(baseDraft);
+    const calcTotals = calculateTotals(adapted.items, adapted.additionalCharges, adapted.roundOff || 0);
+    const finalTaxable =
+      calcTotals.totalTaxable > 0
+        ? calcTotals.totalTaxable
+        : Math.max(0, Number(adapted.detectedTaxable) || 0);
+    const finalGstPct =
+      adapted.items.length > 0 && calcTotals.totalTaxable > 0
+        ? sanitizeGstRate((calcTotals.totalTax / calcTotals.totalTaxable) * 100, adapted.detectedGstPercent ?? 18)
+        : sanitizeGstRate(adapted.detectedGstPercent ?? 18, 18);
+    const normDate = parseFlexibleInvoiceDate(adapted.invoiceDate) || normalizeDateISO(adapted.invoiceDate) || activeDefaultDate;
+    const cleanInvNo = adapted.supplierInvoiceNo || `BILL-${Date.now().toString().slice(-5)}`;
+    const cleanPartyName = adapted.supplierName || '';
+    const isReady = Boolean(cleanPartyName.trim() && cleanInvNo.trim() && finalTaxable > 0 && isDateInFinancialYear(normDate, fyRange.fyStart));
+
+    return {
+      status: isReady ? 'READY' : 'NEEDS_REVIEW',
+      parseSource: finalTaxable === 0 && !adapted.items.length ? 'MANUAL_FALLBACK' : resolvedSource,
+      invoiceNo: cleanInvNo,
+      date: normDate,
+      partyName: cleanPartyName,
+      gstin: adapted.supplierGstin || '',
+      taxableAmount: Math.round(finalTaxable * 100) / 100,
+      gstPercent: finalGstPct,
+      roundOff: adapted.roundOff || 0,
+      notes: adapted.notes || '',
+      detailedReview: { ...adapted, invoiceDate: normDate, dueDate: normDate },
+      detailedSignature: `${Math.round(finalTaxable * 100) / 100}|${finalGstPct}`,
+      ocrRawText: ocrText,
+      statusHint: !isDateInFinancialYear(normDate, fyRange.fyStart)
+        ? (isHindi ? `दिनांक ${fyRange.label} से बाहर` : `Date outside ${fyRange.label}`)
+        : undefined,
+    };
+  };
+
+  const processBatchFiles = async (selectedFiles: File[]) => {
+    const validFiles = selectedFiles.filter((f) => {
+      const low = f.name.toLowerCase();
+      return low.endsWith('.pdf') || f.type.includes('pdf') || f.type.startsWith('image/') || /\.(png|jpe?g|webp|heic|heif)$/i.test(low);
+    });
+    if (validFiles.length === 0) {
+      setBatchError(isHindi ? 'कृपया केवल PDF या इमेज (JPG/PNG) फ़ाइलें चुनें।' : 'Please select valid PDF or image (JPG/PNG/WEBP) files.');
+      return;
+    }
+
+    const remainingSlots = Math.max(0, MAX_BATCH_FILES - batchRows.length);
+    if (remainingSlots === 0) {
+      setBatchError(isHindi ? `एक बैच में अधिकतम ${MAX_BATCH_FILES} फ़ाइलें समर्थित हैं।` : `Maximum ${MAX_BATCH_FILES} files per batch reached.`);
+      return;
+    }
+    const accepted = validFiles.slice(0, remainingSlots);
+    if (validFiles.length > remainingSlots) {
+      setBatchError(
+        isHindi
+          ? `एक बार में अधिकतम ${MAX_BATCH_FILES} फ़ाइलें स्कैन होती हैं — पहली ${accepted.length} फ़ाइलें जोड़ी गई हैं।`
+          : `Limit is ${MAX_BATCH_FILES} files per batch — added the first ${accepted.length} file(s).`
+      );
+    } else {
+      setBatchError(null);
+    }
+
+    const initialEntries: Array<{ file: File; row: BatchQueuedBill }> = accepted.map((file, idx) => {
+      const isPdf = file.name.toLowerCase().endsWith('.pdf') || file.type.includes('pdf');
+      let previewUrl: string | undefined;
+      if (typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function') {
+        previewUrl = URL.createObjectURL(file);
+        batchPreviewUrlsRef.current.push(previewUrl);
+      }
+      return {
+        file,
+        row: {
+          id: `batch_${Date.now()}_${idx}_${Math.random().toString(36).slice(2, 6)}`,
+          fileName: file.name,
+          isPdf,
+          previewUrl,
+          status: 'QUEUED',
+          parseSource: isPdf ? 'LOCAL_PDF' : 'LOCAL_OCR',
+          invoiceNo: '',
+          date: activeDefaultDate,
+          partyName: '',
+          gstin: '',
+          taxableAmount: 0,
+          gstPercent: 18,
+          roundOff: 0,
+          notes: '',
+        },
+      };
+    });
+
+    setBatchRows((prev) => [...prev, ...initialEntries.map((e) => e.row)]);
+    setBatchScanning(true);
+
+    try {
+      for (let i = 0; i < initialEntries.length; i++) {
+        const { file, row } = initialEntries[i];
+        setBatchProgress({ current: i + 1, total: initialEntries.length, fileName: file.name });
+        setBatchRows((prev) => prev.map((r) => (r.id === row.id ? { ...r, status: 'SCANNING' } : r)));
+
+        try {
+          const extracted = await extractBatchRowFromFile(file, row.id);
+          setBatchRows((prev) => prev.map((r) => (r.id === row.id ? { ...r, ...extracted } : r)));
+        } catch {
+          setBatchRows((prev) =>
+            prev.map((r) =>
+              r.id === row.id
+                ? {
+                    ...r,
+                    status: 'NEEDS_REVIEW',
+                    parseSource: 'MANUAL_FALLBACK',
+                    invoiceNo: r.invoiceNo || `BILL-${Date.now().toString().slice(-5)}`,
+                    statusHint: isHindi ? 'मैन्युअल जांच करें' : 'Check details manually',
+                  }
+                : r
+            )
+          );
+        }
+      }
+    } finally {
+      setBatchScanning(false);
+      setBatchProgress(null);
+    }
+  };
+
   const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    await processPurchaseFile(file);
+    const fileList: File[] = e.target.files ? (Array.from(e.target.files) as File[]) : [];
+    e.target.value = '';
+    if (fileList.length === 0) return;
+    if (allowBatchAndRapidGrid && (fileList.length > 1 || batchRows.length > 0)) {
+      setImporterTab('BULK_SCAN');
+      await processBatchFiles(fileList);
+      return;
+    }
+    await processPurchaseFile(fileList[0]);
+  };
+
+  const handleDropFiles = async (e: React.DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setIsDragOver(false);
+    if (!allowAiScanner || loading || batchScanning) return;
+    const dropped: File[] = e.dataTransfer?.files ? (Array.from(e.dataTransfer.files) as File[]) : [];
+    if (dropped.length === 0) return;
+    if (allowBatchAndRapidGrid && (dropped.length > 1 || batchRows.length > 0)) {
+      setImporterTab('BULK_SCAN');
+      await processBatchFiles(dropped);
+      return;
+    }
+    await processPurchaseFile(dropped[0]);
   };
 
   const handleRetryScan = async () => {
@@ -2735,41 +3274,544 @@ export const PurchaseBillPDFImporter: React.FC<PurchaseBillPDFImporterProps> = (
     });
   };
 
+  // Shared builder for Batch Queue & Rapid Month-End Entry Grid (auto-creates missing Parties & Stock/Supply items)
+  const buildBatchPayloadsFromSummaries = (
+    entries: Array<{
+      id: string;
+      invoiceNo: string;
+      date: string;
+      partyName: string;
+      gstin: string;
+      taxableAmount: number;
+      gstPercent: number;
+      roundOff?: number;
+      notes?: string;
+      detailedReview?: ReviewBillData;
+      detailedSignature?: string;
+    }>
+  ): { ok: true; payloads: ImportedBillPayload[] } | { ok: false; error: string } => {
+    if (entries.length === 0) {
+      return {
+        ok: false,
+        error: isHindi ? 'कम से कम 1 वैध बिल प्रविष्टि जोड़ें।' : 'Please add at least 1 valid bill entry before saving.',
+      };
+    }
+
+    const partyCache = new Map<string, PartyMaster>();
+    const newlyCreatedParties: PartyMaster[] = [];
+    const runningItems: ItemMaster[] = [...(data.items || [])];
+    const batchSeenKeys = new Set<string>();
+    const payloads: ImportedBillPayload[] = [];
+
+    const existingInvSet = new Set<string>(
+      isSalesMode
+        ? (data.invoices || []).map((i) => i.invoiceNumber.trim().toLowerCase())
+        : (data.purchaseInvoices || []).map((b) => `${b.partyId}|${b.supplierInvoiceNo.trim().toLowerCase()}`)
+    );
+
+    for (let idx = 0; idx < entries.length; idx++) {
+      const entry = entries[idx];
+      const rowNum = idx + 1;
+      const cleanInvNo = String(entry.invoiceNo || '').trim();
+      const cleanPartyName = String(entry.partyName || '').trim();
+      const cleanGstin = String(entry.gstin || '').toUpperCase().replace(/[^0-9A-Z]/g, '').trim();
+      const cleanDate = normalizeDateISO(entry.date) || entry.date;
+      const taxable = Math.round((Number(entry.taxableAmount) || 0) * 100) / 100;
+      const gstPct = sanitizeGstRate(entry.gstPercent, 18);
+      const rOff = Math.round((Number(entry.roundOff) || 0) * 100) / 100;
+
+      if (!cleanPartyName) {
+        return {
+          ok: false,
+          error: isHindi
+            ? `पंक्ति #${rowNum}: ${partyLabel} का नाम आवश्यक है।`
+            : `Row #${rowNum}: ${partyLabel} Name is required.`,
+        };
+      }
+      if (!cleanInvNo) {
+        return {
+          ok: false,
+          error: isHindi
+            ? `पंक्ति #${rowNum} (${cleanPartyName}): बिल / इनवॉइस नंबर आवश्यक है।`
+            : `Row #${rowNum} (${cleanPartyName}): Bill / Invoice Number is required.`,
+        };
+      }
+      if (!cleanDate || !isDateInFinancialYear(cleanDate, fyRange.fyStart)) {
+        return {
+          ok: false,
+          error: isHindi
+            ? `पंक्ति #${rowNum} (${cleanInvNo}): दिनांक "${entry.date}" सक्रिय वित्तीय वर्ष ${fyRange.label} (${fyRange.displayRange}) के बाहर है।`
+            : `Row #${rowNum} (${cleanInvNo}): Date "${entry.date}" is outside active ${fyRange.label} (${fyRange.displayRange}).`,
+        };
+      }
+      const gstCheck = isOptionalGstinValid(cleanGstin);
+      if (!gstCheck.valid) {
+        return {
+          ok: false,
+          error: isHindi
+            ? `पंक्ति #${rowNum} (${cleanPartyName}): ${gstCheck.errorHindi || 'अमान्य GSTIN'}`
+            : `Row #${rowNum} (${cleanPartyName}): ${gstCheck.error || 'Invalid GSTIN'}`,
+        };
+      }
+      if (taxable <= 0) {
+        return {
+          ok: false,
+          error: isHindi
+            ? `पंक्ति #${rowNum} (${cleanInvNo}): कर योग्य राशि (Taxable ₹) > 0 होनी चाहिए।`
+            : `Row #${rowNum} (${cleanInvNo}): Taxable Amount must be greater than ₹0.`,
+        };
+      }
+
+      // Match or create Party
+      const cacheKey = (cleanGstin && cleanGstin !== 'URP' ? cleanGstin : cleanPartyName).toLowerCase();
+      let matchedParty: PartyMaster | undefined =
+        partyCache.get(cacheKey) ||
+        modeFilteredParties.find((p) => {
+          if (cleanGstin && cleanGstin !== 'URP' && p.gstin && p.gstin.trim().toUpperCase() === cleanGstin) return true;
+          return p.name.trim().toLowerCase() === cleanPartyName.toLowerCase();
+        }) ||
+        (data.parties || []).find((p) => {
+          if (cleanGstin && cleanGstin !== 'URP' && p.gstin && p.gstin.trim().toUpperCase() === cleanGstin) return true;
+          return p.name.trim().toLowerCase() === cleanPartyName.toLowerCase();
+        });
+
+      let createdPartyName: string | undefined;
+      if (!matchedParty) {
+        let derivedStateCode = data.company.stateCode || '07';
+        let derivedStateName = data.company.state || 'Delhi';
+        if (cleanGstin.length >= 2 && INDIAN_STATE_CODES[cleanGstin.slice(0, 2)]) {
+          derivedStateCode = cleanGstin.slice(0, 2);
+          derivedStateName = INDIAN_STATE_CODES[derivedStateCode];
+        }
+        const newParty: PartyMaster = {
+          id: `${isSalesMode ? 'party_cus_' : 'party_ven_'}${Date.now()}_${idx}_${Math.random().toString(36).slice(2, 6)}`,
+          code: (isSalesMode ? 'CUS-' : 'VEN-') + String(Math.floor(Math.random() * 9000) + 1000),
+          name: cleanPartyName,
+          type: isSalesMode ? 'CUSTOMER' : 'VENDOR',
+          gstin: cleanGstin || 'URP',
+          pan: cleanGstin.length >= 12 ? cleanGstin.substring(2, 12) : '',
+          email: '',
+          phone: '',
+          address: '',
+          state: derivedStateName,
+          stateCode: derivedStateCode,
+          creditLimit: 100000,
+          openingBalance: 0,
+          balanceType: isSalesMode ? 'DR' : 'CR',
+          gstCategory: cleanGstin && cleanGstin !== 'URP' ? 'REGULAR' : 'UNREGISTERED',
+        };
+        partyCache.set(cacheKey, newParty);
+        partyCache.set(cleanPartyName.toLowerCase(), newParty);
+        newlyCreatedParties.push(newParty);
+        matchedParty = newParty;
+        createdPartyName = newParty.name;
+      } else {
+        partyCache.set(cacheKey, matchedParty);
+        partyCache.set(cleanPartyName.toLowerCase(), matchedParty);
+      }
+
+      const dedupeKey = isSalesMode
+        ? cleanInvNo.toLowerCase()
+        : `${matchedParty.id}|${cleanInvNo.toLowerCase()}`;
+      if (existingInvSet.has(dedupeKey) || batchSeenKeys.has(dedupeKey)) {
+        return {
+          ok: false,
+          error: isHindi
+            ? `पंक्ति #${rowNum}: डुप्लीकेट इनवॉइस/बिल नंबर "${cleanInvNo}" पहले से मौजूद या बैच में दोहराया गया है।`
+            : `Row #${rowNum}: Duplicate Invoice/Bill # "${cleanInvNo}" already exists or is repeated in this batch.`,
+        };
+      }
+      batchSeenKeys.add(dedupeKey);
+
+      const supplyInfo = detectPurchaseGstSupplyType(
+        isSalesMode ? (data.company?.gstin || '') : (cleanGstin || matchedParty.gstin || ''),
+        isSalesMode ? (cleanGstin || matchedParty.gstin || '') : (data.company?.gstin || ''),
+        data.company?.gstin || ''
+      );
+
+      // Use detailed line items if intact from scanner and user didn't edit summary Taxable/GST%, else build clean GST summary line
+      const currentSig = `${taxable}|${gstPct}`;
+      const canUseDetailed =
+        entry.detailedReview &&
+        entry.detailedReview.items.length > 0 &&
+        entry.detailedSignature === currentSig;
+
+      const mappedItems: InvoiceItem[] = [];
+      let createdItemsCount = 0;
+
+      if (canUseDetailed && entry.detailedReview) {
+        entry.detailedReview.items.forEach((rawItem, itemIdx) => {
+          const itemName = String(rawItem.itemName || `Item ${itemIdx + 1}`).trim();
+          const rate = Number(rawItem.rate) || 0;
+          const qty = Number(rawItem.quantity) || 1;
+          const disc = Number(rawItem.discountPercent) || 0;
+          const tRate = Number.isFinite(Number(rawItem.taxRate)) ? Number(rawItem.taxRate) : gstPct;
+          let matchedItem = runningItems.find((i) => i.name.trim().toLowerCase() === itemName.toLowerCase());
+          if (!matchedItem) {
+            matchedItem = {
+              id: `itm_batch_${Date.now()}_${idx}_${itemIdx}_${Math.random().toString(36).slice(2, 6)}`,
+              code: 'ITEM-' + String(Math.floor(Math.random() * 9000) + 1000),
+              name: itemName,
+              description: itemName,
+              hsnSacCode: rawItem.hsnSacCode || '8471',
+              unit: rawItem.unit || 'PCS',
+              purchasePrice: rate,
+              salesPrice: isSalesMode ? rate : Math.round(rate * 1.2),
+              sellingPrice: isSalesMode ? rate : Math.round(rate * 1.2),
+              taxRate: tRate,
+              gstRate: tRate,
+              currentStock: 0,
+              minStockLevel: 5,
+              category: 'General',
+            };
+            runningItems.push(matchedItem);
+            createdItemsCount++;
+          }
+          const lineNet = qty * rate * (1 - disc / 100);
+          const lineTax = lineNet * (tRate / 100);
+          mappedItems.push({
+            id: `line_${Date.now()}_${idx}_${itemIdx}`,
+            itemId: matchedItem.id,
+            itemName: matchedItem.name,
+            hsnSacCode: matchedItem.hsnSacCode || rawItem.hsnSacCode || '8471',
+            quantity: qty,
+            unit: rawItem.unit || matchedItem.unit || 'PCS',
+            rate,
+            discountPercent: disc,
+            taxRate: tRate,
+            taxAmount: Math.round(lineTax * 100) / 100,
+            totalAmount: Math.round((lineNet + lineTax) * 100) / 100,
+          });
+        });
+        entry.detailedReview.additionalCharges.forEach((ch, cIdx) => {
+          const amt = Number(ch.amount) || 0;
+          if (amt <= 0) return;
+          const cGst = sanitizeGstRate(ch.gstPercent, gstPct);
+          const cTax = amt * (cGst / 100);
+          let chItem = runningItems.find((i) => i.name.trim().toLowerCase() === ch.description.trim().toLowerCase());
+          if (!chItem) {
+            chItem = {
+              id: `itm_chg_${Date.now()}_${idx}_${cIdx}`,
+              code: 'SRV-' + String(Math.floor(Math.random() * 9000) + 1000),
+              name: ch.description.trim(),
+              description: ch.description.trim(),
+              itemType: 'SERVICE',
+              hsnSacCode: '9965',
+              unit: 'NOS',
+              purchasePrice: amt,
+              salesPrice: amt,
+              taxRate: cGst,
+              currentStock: 0,
+              minStockLevel: 0,
+              category: 'Additional Charges',
+            };
+            runningItems.push(chItem);
+          }
+          mappedItems.push({
+            id: `line_chg_${Date.now()}_${idx}_${cIdx}`,
+            itemId: chItem.id,
+            itemName: chItem.name,
+            hsnSacCode: '9965',
+            quantity: 1,
+            unit: 'NOS',
+            rate: amt,
+            discountPercent: 0,
+            taxRate: cGst,
+            taxAmount: Math.round(cTax * 100) / 100,
+            totalAmount: Math.round((amt + cTax) * 100) / 100,
+          });
+        });
+      } else {
+        const supplyItemName = `${isSalesMode ? 'Sales Supply' : 'Purchase Supply'} @ ${gstPct}% GST`;
+        let supplyItem = runningItems.find((i) => i.name.trim().toLowerCase() === supplyItemName.toLowerCase());
+        if (!supplyItem) {
+          supplyItem = {
+            id: `itm_sup_${Date.now()}_${gstPct}_${Math.random().toString(36).slice(2, 6)}`,
+            code: `SUP-${gstPct}`,
+            name: supplyItemName,
+            description: supplyItemName,
+            itemType: 'SERVICE',
+            hsnSacCode: '9997',
+            unit: 'NOS',
+            purchasePrice: taxable,
+            salesPrice: taxable,
+            sellingPrice: taxable,
+            taxRate: gstPct,
+            gstRate: gstPct,
+            currentStock: 0,
+            minStockLevel: 0,
+            category: 'Bulk Entry',
+          };
+          runningItems.push(supplyItem);
+          createdItemsCount++;
+        }
+        const lineTax = Math.round((taxable * (gstPct / 100)) * 100) / 100;
+        mappedItems.push({
+          id: `line_sum_${Date.now()}_${idx}`,
+          itemId: supplyItem.id,
+          itemName: supplyItem.name,
+          hsnSacCode: supplyItem.hsnSacCode || '9997',
+          quantity: 1,
+          unit: 'NOS',
+          rate: taxable,
+          discountPercent: 0,
+          taxRate: gstPct,
+          taxAmount: lineTax,
+          totalAmount: Math.round((taxable + lineTax) * 100) / 100,
+        });
+      }
+
+      const subtotalVal = Math.round(
+        mappedItems.reduce((s, it) => s + it.quantity * it.rate * (1 - (it.discountPercent || 0) / 100), 0) * 100
+      ) / 100;
+      const totalTaxVal = Math.round(mappedItems.reduce((s, it) => s + (it.taxAmount || 0), 0) * 100) / 100;
+      const cgstAmt = supplyInfo.isInterState ? 0 : Math.round((totalTaxVal / 2) * 100) / 100;
+      const sgstAmt = supplyInfo.isInterState ? 0 : Math.round((totalTaxVal - cgstAmt) * 100) / 100;
+      const igstAmt = supplyInfo.isInterState ? totalTaxVal : 0;
+      const grandTotalVal = Math.max(0, Math.round((subtotalVal + totalTaxVal + rOff) * 100) / 100);
+
+      payloads.push({
+        partyId: matchedParty.id,
+        partyName: matchedParty.name,
+        partyGstin: matchedParty.gstin,
+        supplierInvoiceNo: cleanInvNo,
+        date: cleanDate,
+        dueDate: cleanDate,
+        items: mappedItems,
+        roundOff: rOff,
+        notes: entry.notes || `Batch ${isSalesMode ? 'Sales' : 'Purchase'} Import [${supplyInfo.label}]`,
+        createdVendorName: createdPartyName,
+        createdItemsCount,
+        newParty: matchedParty,
+        newItems: runningItems,
+        isInterState: supplyInfo.isInterState,
+        subtotal: subtotalVal,
+        totalTax: totalTaxVal,
+        cgstAmount: cgstAmt,
+        sgstAmount: sgstAmt,
+        igstAmount: igstAmt,
+        grandTotal: grandTotalVal,
+      });
+    }
+
+    newlyCreatedParties.forEach((np) => onAddParty(np));
+    const newlyCreatedItems = runningItems.filter((it) => !(data.items || []).some((orig) => orig.id === it.id));
+    newlyCreatedItems.forEach((ni) => onAddItem(ni));
+
+    return { ok: true, payloads };
+  };
+
+  const handleSaveBatchRows = async () => {
+    if (batchScanning || batchSaving) return;
+    setBatchError(null);
+    const activeRows = batchRows.filter((r) => r.status !== 'SCANNING' && r.status !== 'QUEUED');
+    if (activeRows.length === 0) {
+      setBatchError(isHindi ? 'कोई तैयार बिल पंक्ति नहीं है।' : 'No scanned or entered bills ready to save.');
+      return;
+    }
+    const res = buildBatchPayloadsFromSummaries(activeRows);
+    if ('error' in res) {
+      setBatchError(res.error);
+      return;
+    }
+    setBatchSaving(true);
+    try {
+      if (onBatchImportComplete) {
+        await onBatchImportComplete(res.payloads);
+      } else {
+        for (const p of res.payloads) {
+          onImportComplete(p);
+        }
+      }
+      void purgeCurrentPurchaseScan();
+      onClose();
+    } catch (err: any) {
+      setBatchError(err?.message || (isHindi ? 'बैच सेव करने में त्रुटि हुई।' : 'Failed to save batch bills.'));
+    } finally {
+      setBatchSaving(false);
+    }
+  };
+
+  const handleSaveRapidGridRows = async () => {
+    if (rapidSaving) return;
+    setRapidError(null);
+    const filled = rapidRows.filter(
+      (r) => r.billNo.trim() !== '' || r.partyName.trim() !== '' || Number(r.taxableAmount) > 0
+    );
+    if (filled.length === 0) {
+      setRapidError(isHindi ? 'सेव करने के लिए कम से कम 1 बिल पंक्ति भरें।' : 'Fill at least 1 bill row before clicking Save All Bills.');
+      return;
+    }
+    const res = buildBatchPayloadsFromSummaries(
+      filled.map((r) => ({
+        id: r.id,
+        invoiceNo: r.billNo,
+        date: r.date,
+        partyName: r.partyName,
+        gstin: r.gstin,
+        taxableAmount: parseFloat(r.taxableAmount) || 0,
+        gstPercent: r.gstPercent,
+        roundOff: 0,
+        notes: `Rapid Month-End Grid Entry (${isSalesMode ? 'Sales' : 'Purchase'})`,
+      }))
+    );
+    if ('error' in res) {
+      setRapidError(res.error);
+      return;
+    }
+    setRapidSaving(true);
+    try {
+      if (onBatchImportComplete) {
+        await onBatchImportComplete(res.payloads);
+      } else {
+        for (const p of res.payloads) {
+          onImportComplete(p);
+        }
+      }
+      void purgeCurrentPurchaseScan();
+      onClose();
+    } catch (err: any) {
+      setRapidError(err?.message || (isHindi ? 'एंट्री सेव करने में त्रुटि हुई।' : 'Failed to save rapid entry bills.'));
+    } finally {
+      setRapidSaving(false);
+    }
+  };
+
+  const handleRapidRowChange = (rowId: string, field: keyof RapidGridRow, val: any) => {
+    setRapidRows((prev) =>
+      prev.map((row) => {
+        if (row.id !== rowId) return row;
+        const nextRow: RapidGridRow = { ...row, [field]: val };
+        if (field === 'partyName') {
+          const cleanName = String(val || '').trim().toLowerCase();
+          const matched = modeFilteredParties.find((p) => p.name.trim().toLowerCase() === cleanName);
+          if (matched && matched.gstin && matched.gstin !== 'URP' && !nextRow.gstin) {
+            nextRow.gstin = matched.gstin.toUpperCase();
+          }
+        }
+        return nextRow;
+      })
+    );
+  };
+
+  const handleRapidCellEnter = (
+    e: React.KeyboardEvent<HTMLInputElement | HTMLSelectElement>,
+    rowIndex: number,
+    colName: 'date' | 'billNo' | 'partyName' | 'gstin' | 'taxableAmount' | 'gstPercent'
+  ) => {
+    if (e.key !== 'Enter') return;
+    e.preventDefault();
+    const form = e.currentTarget.closest('table');
+    if (!form) return;
+
+    const currentRow = rapidRows[rowIndex];
+    const isRowLastCol = colName === 'gstPercent' || colName === 'taxableAmount';
+
+    if (colName !== 'gstPercent') {
+      const colOrder = ['date', 'billNo', 'partyName', 'gstin', 'taxableAmount', 'gstPercent'];
+      const nextCol = colOrder[colOrder.indexOf(colName) + 1];
+      if (nextCol && colName !== 'taxableAmount') {
+        const nextEl = form.querySelector<HTMLElement>(`[data-rapid="${rowIndex}-${nextCol}"]`);
+        if (nextEl) {
+          nextEl.focus();
+          return;
+        }
+      }
+    }
+
+    if (isRowLastCol) {
+      if (rowIndex === rapidRows.length - 1) {
+        const nextRow = createBlankRapidRow(currentRow?.date || rapidDefaultDate, currentRow?.gstPercent ?? rapidDefaultGst);
+        setRapidRows((prev) => [...prev, nextRow]);
+        setTimeout(() => {
+          rapidBillNoInputRefs.current[nextRow.id]?.focus();
+        }, 20);
+      } else {
+        const nextTargetRow = rapidRows[rowIndex + 1];
+        if (nextTargetRow) {
+          rapidBillNoInputRefs.current[nextTargetRow.id]?.focus();
+        }
+      }
+    }
+  };
+
+  const handleMoveSingleReviewToBatch = () => {
+    if (!reviewData) return;
+    const t = calculateTotals(reviewData.items, reviewData.additionalCharges, reviewData.roundOff || 0);
+    const sigTaxable = t.totalTaxable > 0 ? t.totalTaxable : (reviewData.detectedTaxable || 0);
+    const sigGst = reviewData.items.length > 0 && t.totalTaxable > 0
+      ? sanitizeGstRate((t.totalTax / t.totalTaxable) * 100, 18)
+      : (reviewData.detectedGstPercent ?? 18);
+
+    const newBatchRow: BatchQueuedBill = {
+      id: editingBatchRowId || `batch_${Date.now()}`,
+      fileName: fileName || 'Scanned Bill',
+      isPdf: attachedPreviewIsPdf,
+      previewUrl: attachedPreviewUrl || undefined,
+      status: reviewData.supplierName.trim() && reviewData.supplierInvoiceNo.trim() && sigTaxable > 0 ? 'READY' : 'NEEDS_REVIEW',
+      parseSource: parseSource || 'LOCAL_PDF',
+      invoiceNo: reviewData.supplierInvoiceNo,
+      date: reviewData.invoiceDate,
+      partyName: reviewData.supplierName,
+      gstin: reviewData.supplierGstin,
+      taxableAmount: Math.round(sigTaxable * 100) / 100,
+      gstPercent: sigGst,
+      roundOff: reviewData.roundOff || 0,
+      notes: reviewData.notes,
+      detailedReview: reviewData,
+      detailedSignature: `${Math.round(sigTaxable * 100) / 100}|${sigGst}`,
+      ocrRawText: ocrRawText || undefined,
+    };
+
+    if (editingBatchRowId) {
+      setBatchRows((prev) => prev.map((r) => (r.id === editingBatchRowId ? newBatchRow : r)));
+    } else {
+      if (attachedPreviewUrl) batchPreviewUrlsRef.current.push(attachedPreviewUrl);
+      previewUrlRef.current = null;
+      setBatchRows((prev) => [...prev, newBatchRow]);
+    }
+    setEditingBatchRowId(null);
+    setReviewData(null);
+    setImporterTab('BULK_SCAN');
+  };
+
   // Final confirmation action with strict Financial Year & Data Integrity validation
   const handleConfirmAndSave = () => {
     if (!reviewData) return;
     setValidationError(null);
 
-    const buyerCheckOnSave = verifyPurchaseInvoiceBuyer({
-      buyerName: reviewData.buyerName,
-      buyerGstin: reviewData.buyerGstin,
-      activeCompany: data.company,
-      userEmail: activeUserEmail,
-      isDemoMode: isWorkspaceDemoMode
-    });
-    if (buyerCheckOnSave.status === 'MISMATCH' && !buyerCheckOnSave.allowPreviewBypass && !adminOverrideRecord) {
-      setPendingMismatchReview(reviewData);
-      setMismatchDialogVerification(buyerCheckOnSave);
-      setValidationError(
-        isHindi
-          ? 'खरीदार-कंपनी असंगति पाई गई! बिना एडमिन ओवरराइड के परचेज बिल सेव नहीं किया जा सकता।'
-          : 'Buyer-Company mismatch detected! Resolve mismatch or confirm Admin Override before importing.'
-      );
-      return;
+    if (!isSalesMode && !editingBatchRowId) {
+      const buyerCheckOnSave = verifyPurchaseInvoiceBuyer({
+        buyerName: reviewData.buyerName,
+        buyerGstin: reviewData.buyerGstin,
+        activeCompany: data.company,
+        userEmail: activeUserEmail,
+        isDemoMode: isWorkspaceDemoMode
+      });
+      if (buyerCheckOnSave.status === 'MISMATCH' && !buyerCheckOnSave.allowPreviewBypass && !adminOverrideRecord) {
+        setPendingMismatchReview(reviewData);
+        setMismatchDialogVerification(buyerCheckOnSave);
+        setValidationError(
+          isHindi
+            ? 'खरीदार-कंपनी असंगति पाई गई! बिना एडमिन ओवरराइड के परचेज बिल सेव नहीं किया जा सकता।'
+            : 'Buyer-Company mismatch detected! Resolve mismatch or confirm Admin Override before importing.'
+        );
+        return;
+      }
     }
 
     if (!reviewData.supplierName.trim()) {
-      setValidationError(isHindi ? 'कृपया सप्लायर / वेंडर का नाम दर्ज करें।' : 'Supplier / Vendor Name is required.');
+      setValidationError(isHindi ? `कृपया ${partyLabel} का नाम दर्ज करें।` : `${partyLabel} Name is required.`);
       return;
     }
     if (!reviewData.supplierInvoiceNo.trim()) {
-      setValidationError(isHindi ? 'कृपया सप्लायर का इनवॉइस / बिल नंबर दर्ज करें।' : 'Supplier Invoice / Bill Reference Number is required.');
+      setValidationError(isHindi ? 'कृपया इनवॉइस / बिल नंबर दर्ज करें।' : 'Invoice / Bill Reference Number is required.');
       return;
     }
 
     const gstCheck = isOptionalGstinValid(reviewData.supplierGstin);
     if (!gstCheck.valid) {
-      setValidationError(isHindi ? (gstCheck.errorHindi || 'सप्लायर GSTIN मान्य नहीं है।') : (gstCheck.error || 'Invalid Supplier GSTIN.'));
+      setValidationError(isHindi ? (gstCheck.errorHindi || `${partyLabel} GSTIN मान्य नहीं है।`) : (gstCheck.error || `Invalid ${partyLabel} GSTIN.`));
       return;
     }
 
@@ -2790,7 +3832,7 @@ export const PurchaseBillPDFImporter: React.FC<PurchaseBillPDFImporterProps> = (
     }
 
     if (!reviewData.items || reviewData.items.length === 0) {
-      setValidationError(isHindi ? 'कम से कम एक स्टॉक आइटम होना आवश्यक है।' : 'At least one purchase item is required.');
+      setValidationError(isHindi ? 'कम से कम एक आइटम होना आवश्यक है।' : 'At least one line item is required.');
       return;
     }
 
@@ -2810,8 +3852,14 @@ export const PurchaseBillPDFImporter: React.FC<PurchaseBillPDFImporterProps> = (
       return;
     }
 
-    // 1. Resolve or Auto-Create Vendor Party
-    let matchedVendor = data.parties.find(p => {
+    // If editing a row inside the Batch Review Table, update that row and return cleanly to Batch Table
+    if (editingBatchRowId) {
+      handleMoveSingleReviewToBatch();
+      return;
+    }
+
+    // 1. Resolve or Auto-Create Party (Vendor in PURCHASE mode, Customer in SALES mode)
+    let matchedParty = modeFilteredParties.find(p => {
       if (reviewData.supplierGstin && p.gstin && p.gstin.trim().toLowerCase() === reviewData.supplierGstin.trim().toLowerCase()) {
         return true;
       }
@@ -2821,18 +3869,29 @@ export const PurchaseBillPDFImporter: React.FC<PurchaseBillPDFImporterProps> = (
       return false;
     });
 
-    // Check duplicate supplier bill number for matched vendor
-    if (matchedVendor) {
+    if (isSalesMode) {
+      const duplicateSalesInv = (data.invoices || []).some(
+        inv => inv.invoiceNumber.trim().toLowerCase() === reviewData.supplierInvoiceNo.trim().toLowerCase()
+      );
+      if (duplicateSalesInv) {
+        setValidationError(
+          isHindi
+            ? `डुप्लीकेट इनवॉइस चेतावनी: इनवॉइस नंबर "${reviewData.supplierInvoiceNo}" पहले से सॉफ्टवेयर में दर्ज है।`
+            : `Duplicate Invoice Blocked: Sales Invoice "${reviewData.supplierInvoiceNo}" already exists.`
+        );
+        return;
+      }
+    } else if (matchedParty) {
       const duplicateBill = (data.purchaseInvoices || []).some(
         b =>
-          b.partyId === matchedVendor!.id &&
+          b.partyId === matchedParty!.id &&
           b.supplierInvoiceNo.trim().toLowerCase() === reviewData.supplierInvoiceNo.trim().toLowerCase()
       );
       if (duplicateBill) {
         setValidationError(
           isHindi
             ? `डुप्लीकेट बिल चेतावनी: इस सप्लायर का बिल नंबर "${reviewData.supplierInvoiceNo}" पहले से सॉफ्टवेयर में दर्ज है।`
-            : `Duplicate Bill Blocked: Supplier Invoice "${reviewData.supplierInvoiceNo}" already exists for ${matchedVendor.name}.`
+            : `Duplicate Bill Blocked: Supplier Invoice "${reviewData.supplierInvoiceNo}" already exists for ${matchedParty.name}.`
         );
         return;
       }
@@ -2840,13 +3899,13 @@ export const PurchaseBillPDFImporter: React.FC<PurchaseBillPDFImporterProps> = (
 
     let createdVendorName: string | undefined = undefined;
 
-    if (!matchedVendor && reviewData.supplierName.trim()) {
-      const suppGstin = (reviewData.supplierGstin || '').toUpperCase().trim();
-      let derivedStateCode = '07';
+    if (!matchedParty && reviewData.supplierName.trim()) {
+      const partyGstin = (reviewData.supplierGstin || '').toUpperCase().trim();
+      let derivedStateCode = data.company.stateCode || '07';
       let derivedStateName = data.company.state || 'Delhi';
 
-      if (suppGstin.length >= 2) {
-        const scPrefix = suppGstin.substring(0, 2);
+      if (partyGstin.length >= 2) {
+        const scPrefix = partyGstin.substring(0, 2);
         if (INDIAN_STATE_CODES[scPrefix]) {
           derivedStateCode = scPrefix;
           derivedStateName = INDIAN_STATE_CODES[scPrefix];
@@ -2854,12 +3913,12 @@ export const PurchaseBillPDFImporter: React.FC<PurchaseBillPDFImporterProps> = (
       }
 
       const newParty: PartyMaster = {
-        id: 'party_ven_' + Date.now(),
-        code: 'VEN-' + String(Math.floor(Math.random() * 9000) + 1000),
+        id: (isSalesMode ? 'party_cus_' : 'party_ven_') + Date.now(),
+        code: (isSalesMode ? 'CUS-' : 'VEN-') + String(Math.floor(Math.random() * 9000) + 1000),
         name: reviewData.supplierName.trim(),
-        type: 'VENDOR',
-        gstin: suppGstin || 'URP',
-        pan: suppGstin.length >= 12 ? suppGstin.substring(2, 12) : '',
+        type: isSalesMode ? 'CUSTOMER' : 'VENDOR',
+        gstin: partyGstin || 'URP',
+        pan: partyGstin.length >= 12 ? partyGstin.substring(2, 12) : '',
         email: '',
         phone: '',
         address: reviewData.supplierAddress || '',
@@ -2867,18 +3926,18 @@ export const PurchaseBillPDFImporter: React.FC<PurchaseBillPDFImporterProps> = (
         stateCode: derivedStateCode,
         creditLimit: 100000,
         openingBalance: 0,
-        balanceType: 'CR',
-        gstCategory: suppGstin && suppGstin !== 'URP' ? 'REGULAR' : 'UNREGISTERED'
+        balanceType: isSalesMode ? 'DR' : 'CR',
+        gstCategory: partyGstin && partyGstin !== 'URP' ? 'REGULAR' : 'UNREGISTERED'
       };
 
       onAddParty(newParty);
-      matchedVendor = newParty;
+      matchedParty = newParty;
       createdVendorName = newParty.name;
     }
 
-    const selectedPartyId = matchedVendor?.id || data.parties[0]?.id || '';
+    const selectedPartyId = matchedParty?.id || modeFilteredParties[0]?.id || data.parties[0]?.id || '';
 
-    // 2. Resolve or Auto-Create Stock Items (Every distinct item in the invoice must get its own master)
+    // 2. Resolve or Auto-Create Stock Items
     let createdItemsCount = 0;
     const mappedItems: InvoiceItem[] = [];
     const runningItems: ItemMaster[] = [...data.items];
@@ -2892,9 +3951,7 @@ export const PurchaseBillPDFImporter: React.FC<PurchaseBillPDFImporterProps> = (
       const disc = Number(rawItem.discountPercent) || 0;
       const taxRate = Number.isFinite(Number(rawItem.taxRate)) ? Number(rawItem.taxRate) : 18;
 
-      // CRITICAL FIX: Match strictly by Item Name (case-insensitive) - NEVER match solely on HSN code
-      // because thousands of completely different products share the exact same HSN code (e.g. 8471, 8517)!
-      let matchedItem = runningItems.find(i => 
+      let matchedItem = runningItems.find(i =>
         i.name.trim().toLowerCase() === rawName.toLowerCase()
       );
 
@@ -2907,8 +3964,8 @@ export const PurchaseBillPDFImporter: React.FC<PurchaseBillPDFImporterProps> = (
           hsnSacCode: rawHsn,
           unit: rawItem.unit || 'PCS',
           purchasePrice: rate,
-          salesPrice: Math.round(rate * 1.2), // 20% default margin
-          sellingPrice: Math.round(rate * 1.2),
+          salesPrice: isSalesMode ? rate : Math.round(rate * 1.2),
+          sellingPrice: isSalesMode ? rate : Math.round(rate * 1.2),
           taxRate: taxRate,
           gstRate: taxRate,
           currentStock: 0,
@@ -2948,7 +4005,6 @@ export const PurchaseBillPDFImporter: React.FC<PurchaseBillPDFImporterProps> = (
         const cGst = Number.isFinite(Number(ch.gstPercent)) ? Number(ch.gstPercent) : 18;
         const cTax = chargeAmt * (cGst / 100);
 
-        // Check if charge master exists or auto-create service item
         let matchedChargeItem = runningItems.find(i => i.name.trim().toLowerCase() === ch.description.trim().toLowerCase());
         if (!matchedChargeItem) {
           const newChargeItem: ItemMaster = {
@@ -2956,7 +4012,7 @@ export const PurchaseBillPDFImporter: React.FC<PurchaseBillPDFImporterProps> = (
             code: 'SRV-' + String(Math.floor(Math.random() * 9000) + 1000),
             name: ch.description.trim(),
             description: ch.description.trim(),
-            hsnSacCode: '9965', // Freight/Transport SAC
+            hsnSacCode: '9965',
             unit: 'NOS',
             purchasePrice: chargeAmt,
             salesPrice: chargeAmt,
@@ -2986,7 +4042,7 @@ export const PurchaseBillPDFImporter: React.FC<PurchaseBillPDFImporterProps> = (
       }
     });
 
-    const overrideSuffix = adminOverrideRecord
+    const overrideSuffix = !isSalesMode && adminOverrideRecord
       ? ` [ADMIN BUYER OVERRIDE (${adminOverrideRecord.overriddenByRole}): Buyer "${reviewData.buyerName || 'N/A'}" / ${reviewData.buyerGstin || 'URP'} — ${adminOverrideRecord.reason}]`
       : '';
 
@@ -2994,22 +4050,35 @@ export const PurchaseBillPDFImporter: React.FC<PurchaseBillPDFImporterProps> = (
       void purgeCurrentPurchaseScan();
     }
 
-    const gstSupplyNote = reviewData
-      ? detectPurchaseGstSupplyType(reviewData.supplierGstin, reviewData.buyerGstin, data.company?.gstin || '').label
-      : '';
+    const supplyPair = isSalesMode
+      ? detectPurchaseGstSupplyType(data.company?.gstin || '', reviewData.supplierGstin, data.company?.gstin || '')
+      : detectPurchaseGstSupplyType(reviewData.supplierGstin, reviewData.buyerGstin, data.company?.gstin || '');
+
+    const cgstAmt = supplyPair.isInterState ? 0 : Math.round((currentTotals.totalTax / 2) * 100) / 100;
+    const sgstAmt = supplyPair.isInterState ? 0 : Math.round((currentTotals.totalTax - cgstAmt) * 100) / 100;
+    const igstAmt = supplyPair.isInterState ? currentTotals.totalTax : 0;
 
     onImportComplete({
       partyId: selectedPartyId,
+      partyName: matchedParty?.name || reviewData.supplierName.trim(),
+      partyGstin: matchedParty?.gstin || reviewData.supplierGstin,
       supplierInvoiceNo: reviewData.supplierInvoiceNo || `INV-${Date.now().toString().slice(-5)}`,
-      date: reviewData.invoiceDate || new Date().toISOString().split('T')[0],
-      dueDate: reviewData.dueDate || new Date().toISOString().split('T')[0],
+      date: cleanInvDate || new Date().toISOString().split('T')[0],
+      dueDate: cleanDueDate || cleanInvDate || new Date().toISOString().split('T')[0],
       items: mappedItems,
       roundOff: reviewData.roundOff || 0,
-      notes: `${reviewData.notes || 'Imported from Purchase Bill Document'}${gstSupplyNote ? ` [${gstSupplyNote}]` : ''}${overrideSuffix}`,
+      notes: `${reviewData.notes || `Imported from ${docLabel}`}${supplyPair.label ? ` [${supplyPair.label}]` : ''}${overrideSuffix}`,
       createdVendorName,
       createdItemsCount,
-      newParty: matchedVendor,
-      newItems: runningItems
+      newParty: matchedParty,
+      newItems: runningItems,
+      isInterState: supplyPair.isInterState,
+      subtotal: currentTotals.totalTaxable,
+      totalTax: currentTotals.totalTax,
+      cgstAmount: cgstAmt,
+      sgstAmount: sgstAmt,
+      igstAmount: igstAmt,
+      grandTotal: currentTotals.grandTotal,
     });
   };
 
@@ -3017,36 +4086,95 @@ export const PurchaseBillPDFImporter: React.FC<PurchaseBillPDFImporterProps> = (
     ? calculateTotals(reviewData.items, reviewData.additionalCharges, reviewData.roundOff || 0) 
     : { itemsSubtotal: 0, chargesSubtotal: 0, totalTaxable: 0, totalTax: 0, computedTotal: 0, roundOff: 0, grandTotal: 0 };
   const gstSupplyInfo = reviewData
-    ? detectPurchaseGstSupplyType(reviewData.supplierGstin, reviewData.buyerGstin, data.company?.gstin || '')
+    ? (isSalesMode
+        ? detectPurchaseGstSupplyType(data.company?.gstin || '', reviewData.supplierGstin, data.company?.gstin || '')
+        : detectPurchaseGstSupplyType(reviewData.supplierGstin, reviewData.buyerGstin, data.company?.gstin || ''))
     : { isInterState: false, supplierStateCode: '', buyerStateCode: '', label: 'CGST + SGST' };
 
+  const batchSummary = useMemo(() => {
+    let taxable = 0;
+    let tax = 0;
+    let total = 0;
+    batchRows.forEach((r) => {
+      const tx = Math.max(0, Number(r.taxableAmount) || 0);
+      const tAmt = tx * ((Number(r.gstPercent) || 0) / 100);
+      taxable += tx;
+      tax += tAmt;
+      total += tx + tAmt + (Number(r.roundOff) || 0);
+    });
+    return {
+      taxable: Math.round(taxable * 100) / 100,
+      tax: Math.round(tax * 100) / 100,
+      total: Math.round(total * 100) / 100,
+    };
+  }, [batchRows]);
+
+  const rapidSummary = useMemo(() => {
+    let activeCount = 0;
+    let taxable = 0;
+    let tax = 0;
+    let total = 0;
+    rapidRows.forEach((r) => {
+      const tx = parseFloat(r.taxableAmount) || 0;
+      if (r.billNo.trim() || r.partyName.trim() || tx > 0) activeCount++;
+      if (tx > 0) {
+        const tAmt = tx * ((Number(r.gstPercent) || 0) / 100);
+        taxable += tx;
+        tax += tAmt;
+        total += tx + tAmt;
+      }
+    });
+    return {
+      activeCount,
+      taxable: Math.round(taxable * 100) / 100,
+      tax: Math.round(tax * 100) / 100,
+      total: Math.round(total * 100) / 100,
+    };
+  }, [rapidRows]);
+
+  const wideModalActive = Boolean(!reviewData && allowBatchAndRapidGrid && (batchRows.length > 0 || importerTab === 'RAPID_GRID'));
+
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 backdrop-blur-sm p-3 md:p-6 animate-fadeIn overflow-y-auto">
-      <div className="hv-surface border border-[var(--border-subtle)] rounded-3xl w-full max-w-4xl overflow-hidden shadow-2xl max-h-[92vh] flex flex-col my-auto">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 backdrop-blur-sm p-2 sm:p-4 md:p-5 animate-fadeIn overflow-y-auto">
+      <div className={`hv-surface border border-[var(--border-subtle)] rounded-3xl w-full ${wideModalActive ? 'max-w-6xl' : 'max-w-4xl'} overflow-hidden shadow-2xl max-h-[94vh] flex flex-col my-auto transition-all`}>
         
         {/* Modal Header */}
-        <div className="flex items-center justify-between p-5 border-b border-[var(--border-primary)] hv-elevated shrink-0">
-          <div className="flex items-center gap-3">
-            <div className="p-2.5 hv-pill-amber rounded-xl border">
+        <div className="flex items-center justify-between p-4 sm:p-5 border-b border-[var(--border-primary)] hv-elevated shrink-0 gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="p-2.5 hv-pill-amber rounded-xl border shrink-0">
               <Sparkles className="w-5 h-5" />
             </div>
-            <div>
-              <h3 className="text-base font-bold text-[var(--text-primary)] flex items-center gap-2 flex-wrap">
+            <div className="min-w-0">
+              <h3 className="text-sm sm:text-base font-bold text-[var(--text-primary)] flex items-center gap-2 flex-wrap">
                 {reviewData ? (
                   <>
-                    <span>{isHindi ? 'समीक्षा एवं पुष्टि (Review Extracted Invoice)' : 'Review & Confirm Invoice Details'}</span>
+                    <span>
+                      {isHindi
+                        ? `समीक्षा एवं पुष्टि (${isSalesMode ? 'सेल इनवॉइस' : 'परचेज बिल'})`
+                        : `Review & Confirm ${docLabel} Details`}
+                    </span>
                     <span className="text-xs hv-pill-emerald border px-2 py-0.5 rounded-full font-medium">
                       {isHindi ? 'सत्यापन आवश्यक' : 'Verification Mode'}
                     </span>
                   </>
+                ) : isSalesMode ? (
+                  isHindi ? 'AI सेल्स बिल स्कैनर एवं तेज़ बल्क एंट्री' : 'AI Sales Bill Scanner & Bulk Entry'
                 ) : (
-                  isHindi ? 'AI परचेज बिल PDF/इमेज इंपोर्ट' : 'AI Purchase Bill PDF / Image Import'
+                  isHindi ? 'AI परचेज बिल स्कैनर एवं तेज़ बल्क एंट्री' : 'AI Purchase Bill Scanner & Bulk Entry'
                 )}
               </h3>
-              <p className="text-xs text-[var(--text-muted)] mt-0.5">
-                {reviewData 
-                  ? (isHindi ? 'कृपया निकाले गए डेटा, अतिरिक्त भाड़ा/हम्माली प्रभार एवं कर की जाँच करें' : 'Verify vendor, stock items, freight/hamali extra charges & GST totals before saving')
-                  : (isHindi ? 'सप्लायर लेज़र एवं स्टॉक आइटम का स्वतः निर्माण' : 'Auto-extracts vendor, items, prices & extra charges')}
+              <p className="text-xs text-[var(--text-muted)] mt-0.5 truncate">
+                {reviewData
+                  ? (isHindi
+                      ? `कृपया ${partyLabel}, आइटम एवं GST योग की जाँच करें`
+                      : `Verify ${partyLabel.toLowerCase()}, line items & GST totals before saving`)
+                  : isSalesMode
+                    ? (isHindi
+                        ? 'एक साथ 25 PDF/हस्तलिखित फ़ोटो स्कैन करें या Rapid Grid से ग्राहक इनवॉइस दर्ज करें'
+                        : 'Scan up to 25 PDFs / handwritten bill photos at once or type 30–50 bills/min in Rapid Grid')
+                    : (isHindi
+                        ? 'एक साथ 25 PDF/हस्तलिखित फ़ोटो स्कैन करें या Rapid Grid से परचेज बिल दर्ज करें'
+                        : 'Scan up to 25 PDFs / handwritten bill photos at once or type 30–50 bills/min in Rapid Grid')}
               </p>
             </div>
           </div>
@@ -3055,11 +4183,72 @@ export const PurchaseBillPDFImporter: React.FC<PurchaseBillPDFImporterProps> = (
               void purgeCurrentPurchaseScan();
               onClose();
             }}
-            className="p-2 text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--hover-surface)] rounded-xl transition cursor-pointer"
+            className="p-2 text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--hover-surface)] rounded-xl transition cursor-pointer shrink-0"
           >
             <X className="w-5 h-5" />
           </button>
         </div>
+
+        {/* Party Datalist for Batch & Rapid Autocomplete */}
+        <datalist id="hv-importer-party-list">
+          {modeFilteredParties.map((p) => (
+            <option key={p.id} value={p.name}>
+              {p.gstin && p.gstin !== 'URP' ? `${p.name} (${p.gstin})` : p.name}
+            </option>
+          ))}
+        </datalist>
+
+        {/* Top Tab Switcher: Tab 1 Bulk PDF & Photo Scanner | Tab 2 Rapid Month-End Entry Grid */}
+        {!reviewData && !mismatchDialogVerification && allowBatchAndRapidGrid && (
+          <div className="px-4 sm:px-6 pt-3 pb-2 border-b border-[var(--border-primary)] bg-[var(--bg-surface)] flex flex-wrap items-center justify-between gap-2 shrink-0">
+            <div className="flex items-center gap-2 flex-wrap">
+              <button
+                type="button"
+                onClick={() => setImporterTab('BULK_SCAN')}
+                className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-extrabold border transition cursor-pointer whitespace-nowrap ${
+                  importerTab === 'BULK_SCAN'
+                    ? 'bg-amber-600 text-white hv-keep-white border-amber-600 shadow-sm'
+                    : 'hv-elevated text-[var(--text-secondary)] border-[var(--border-subtle)] hover:text-[var(--text-primary)]'
+                }`}
+              >
+                <Layers className="w-3.5 h-3.5" />
+                <span>{isHindi ? '1. बल्क PDF व फ़ोटो स्कैनर (25 तक)' : '1. Bulk PDF & Photo Scanner (Up to 25)'}</span>
+                {batchRows.length > 0 && (
+                  <span className={`px-1.5 py-0.5 rounded-md text-[10px] font-mono ${importerTab === 'BULK_SCAN' ? 'bg-black/25 text-white' : 'bg-amber-500/20 text-amber-600 dark:text-amber-300'}`}>
+                    {batchRows.length}/{MAX_BATCH_FILES}
+                  </span>
+                )}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setImporterTab('RAPID_GRID')}
+                className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-extrabold border transition cursor-pointer whitespace-nowrap ${
+                  importerTab === 'RAPID_GRID'
+                    ? 'bg-indigo-600 text-white hv-keep-white border-indigo-600 shadow-sm'
+                    : 'hv-elevated text-[var(--text-secondary)] border-[var(--border-subtle)] hover:text-[var(--text-primary)]'
+                }`}
+              >
+                <Zap className="w-3.5 h-3.5" />
+                <span>{isHindi ? '2. तेज़ माह-अंत एंट्री ग्रिड (Rapid Grid)' : '2. Rapid Month-End Entry Grid'}</span>
+                {rapidSummary.activeCount > 0 && (
+                  <span className={`px-1.5 py-0.5 rounded-md text-[10px] font-mono ${importerTab === 'RAPID_GRID' ? 'bg-black/25 text-white' : 'bg-indigo-500/20 text-indigo-600 dark:text-indigo-300'}`}>
+                    {rapidSummary.activeCount}
+                  </span>
+                )}
+              </button>
+            </div>
+
+            <div className="text-[11px] font-semibold text-[var(--text-muted)] flex items-center gap-2">
+              <span className="px-2 py-0.5 rounded-md hv-elevated border border-[var(--border-subtle)] font-mono">
+                {fyRange.label}
+              </span>
+              <span className={`px-2 py-0.5 rounded-md border font-bold ${isSalesMode ? 'hv-pill-indigo' : 'hv-pill-amber'}`}>
+                {isSalesMode ? (isHindi ? 'सेल्स मोड (Customer)' : 'SALES MODE') : (isHindi ? 'परचेज मोड (Vendor)' : 'PURCHASE MODE')}
+              </span>
+            </div>
+          </div>
+        )}
 
         {/* Modal Body */}
         <div className="p-5 md:p-6 overflow-y-auto flex-1 space-y-5">
@@ -3261,8 +4450,8 @@ export const PurchaseBillPDFImporter: React.FC<PurchaseBillPDFImporterProps> = (
             </div>
           )}
 
-          {/* STEP 1: UPLOAD SCREEN */}
-          {!reviewData && !mismatchDialogVerification && !allowAiScanner && (
+          {/* STEP 1A: TAB 1 — BULK PDF & PHOTO SCANNER (UP TO 25 FILES + BATCH REVIEW TABLE) */}
+          {!reviewData && !mismatchDialogVerification && (!allowBatchAndRapidGrid || importerTab === 'BULK_SCAN') && !allowAiScanner && (
             <div className="hv-elevated border border-amber-500/40 rounded-2xl p-6 text-center space-y-3">
               <div className="w-12 h-12 rounded-2xl bg-amber-500/15 text-amber-500 flex items-center justify-center mx-auto border border-amber-500/30">
                 <Lock className="w-6 h-6" />
@@ -3270,7 +4459,7 @@ export const PurchaseBillPDFImporter: React.FC<PurchaseBillPDFImporterProps> = (
               <h4 className="text-sm font-black text-[var(--text-primary)]">
                 {aiScannerLockReason === 'AMC_EXPIRED'
                   ? (isHindi ? 'वैकल्पिक वार्षिक AMC नवीनीकरण आवश्यक (Optional Annual AMC Renewal)' : 'Optional Annual AMC Renewal Required for AI Scanner')
-                  : (isHindi ? 'AI बिल स्कैनर — Business Pro फीचर' : 'AI Purchase Bill Scanner Requires Business Pro')}
+                  : (isHindi ? 'AI बिल स्कैनर — Business Pro फीचर' : 'AI Bill Scanner Requires Business Pro')}
               </h4>
               <p className="text-xs text-[var(--text-muted)] max-w-md mx-auto">
                 {aiScannerLockReason === 'AMC_EXPIRED'
@@ -3278,83 +4467,515 @@ export const PurchaseBillPDFImporter: React.FC<PurchaseBillPDFImporterProps> = (
                       ? 'आपकी डेस्कटॉप ऑफ़लाइन बिलिंग हमेशा 100% चालू रहेगी। केवल AI स्कैनर व मोबाइल सिंक के लिए वैकल्पिक वार्षिक AMC नवीनीकरण उपलब्ध है।'
                       : 'Your Desktop Offline Billing remains 100% active forever. Renew your Optional Annual AMC to unlock AI Bill Scanning & Mobile Sync.')
                   : (isHindi
-                      ? 'AI PDF/इमेज परचेज बिल स्कैनर अनलॉक करने के लिए Business Pro या Enterprise & CA में अपग्रेड करें। मैन्युअल बिल एंट्री पूरी तरह चालू है।'
-                      : 'Upgrade to Business Pro or Enterprise & CA to unlock AI PDF/Image Purchase Bill scanning. Manual Purchase Bill entry stays fully active.')}
+                      ? 'AI PDF/इमेज बिल स्कैनर अनलॉक करने के लिए Business Pro या Enterprise & CA में अपग्रेड करें। मैन्युअल व Rapid Grid एंट्री चालू है।'
+                      : 'Upgrade to Business Pro or Enterprise & CA to unlock AI PDF/Image scanning. You can still use Rapid Month-End Entry Grid.')}
               </p>
-              {onUpgradePlan && (
-                <button
-                  type="button"
-                  onClick={onUpgradePlan}
-                  className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs transition cursor-pointer"
-                >
-                  {aiScannerLockReason === 'AMC_EXPIRED'
-                    ? (isHindi ? 'AMC नवीनीकरण विकल्प देखें' : 'View Optional AMC Renewal')
-                    : (isHindi ? 'Business Pro में अपग्रेड करें' : 'Upgrade to Business Pro')}
-                </button>
-              )}
+              <div className="flex items-center justify-center gap-2 flex-wrap">
+                {allowBatchAndRapidGrid && (
+                  <button
+                    type="button"
+                    onClick={() => setImporterTab('RAPID_GRID')}
+                    className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white hv-keep-white font-bold text-xs transition cursor-pointer"
+                  >
+                    {isHindi ? 'Rapid Entry Grid खोलें' : 'Use Rapid Month-End Grid'}
+                  </button>
+                )}
+                {onUpgradePlan && (
+                  <button
+                    type="button"
+                    onClick={onUpgradePlan}
+                    className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs transition cursor-pointer"
+                  >
+                    {aiScannerLockReason === 'AMC_EXPIRED'
+                      ? (isHindi ? 'AMC नवीनीकरण विकल्प देखें' : 'View Optional AMC Renewal')
+                      : (isHindi ? 'Business Pro में अपग्रेड करें' : 'Upgrade to Business Pro')}
+                  </button>
+                )}
+              </div>
             </div>
           )}
 
-          {!reviewData && !mismatchDialogVerification && allowAiScanner && (
-            <>
-              <div
-                onClick={() => fileInputRef.current?.click()}
-                className="border-2 border-dashed border-[var(--border-subtle)] hover:border-amber-500/60 hv-elevated hover:bg-[var(--hover-surface)] rounded-2xl p-8 text-center cursor-pointer transition group"
-              >
-                <input
-                  type="file"
-                  ref={fileInputRef}
-                  onChange={handleFileUpload}
-                  accept=".pdf,image/*"
-                  className="hidden"
-                />
-                {loading ? (
-                  <div className="flex flex-col items-center gap-3">
-                    <Loader2 className="w-10 h-10 text-amber-500 animate-spin" />
-                    <p className="text-xs font-semibold text-amber-500">{statusMsg}</p>
-                  </div>
-                ) : (
-                  <div className="flex flex-col items-center gap-3">
-                    <div className="p-4 hv-pill-amber rounded-2xl border transition transform group-hover:scale-110">
-                      <UploadCloud className="w-8 h-8" />
-                    </div>
-                    <div>
-                      <p className="text-sm font-bold text-[var(--text-primary)]">
-                        {isHindi ? 'परचेज बिल PDF या इमेज अपलोड करें' : 'Upload Purchase Invoice PDF or Image'}
-                      </p>
-                      <p className="text-xs text-[var(--text-muted)] mt-1">
-                        {isHindi ? 'PDF, PNG, JPG, JPEG फ़ाइलें समर्थित हैं' : 'Supports PDF bills, scanned receipts, JPG, PNG'}
-                      </p>
-                    </div>
-                  </div>
-                )}
-              </div>
+          {!reviewData && !mismatchDialogVerification && (!allowBatchAndRapidGrid || importerTab === 'BULK_SCAN') && allowAiScanner && (
+            <div className="space-y-4">
+              <input
+                type="file"
+                ref={fileInputRef}
+                onChange={handleFileUpload}
+                accept=".pdf,image/*"
+                multiple={allowBatchAndRapidGrid}
+                className="hidden"
+              />
+              <input
+                type="file"
+                ref={batchAddInputRef}
+                onChange={async (e) => {
+                  const files: File[] = e.target.files ? (Array.from(e.target.files) as File[]) : [];
+                  e.target.value = '';
+                  if (files.length > 0) await processBatchFiles(files);
+                }}
+                accept=".pdf,image/*"
+                multiple
+                className="hidden"
+              />
 
-              {/* Highlights */}
-              <div className="space-y-2 hv-elevated p-4 rounded-2xl border border-[var(--border-primary)] text-xs">
-                <div className="flex items-center gap-2 text-[var(--text-secondary)]">
-                  <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" />
-                  <span>
-                    {isHindi
-                      ? '100% ऑफ़लाइन PDF एवं लोकल OCR (tesseract.js) — बिना AI कोटा या इंटरनेट के JPG/PNG और स्कैन बिल पढ़ें'
-                      : '100% Offline PDF & Local OCR (tesseract.js) — extracts PDF, JPG & PNG bills with zero HTTP 429 quota'}
-                  </span>
-                </div>
-                <div className="flex items-center gap-2 text-[var(--text-secondary)]">
-                  <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" />
-                  <span>{isHindi ? 'सप्लायर/वेन्डर लेज़र एवं स्टॉक आइटम का स्वतः निर्माण (Auto-Create)' : 'Vendor Ledger & Stock Items auto-created if missing'}</span>
-                </div>
-                <div className="flex items-center gap-2 text-[var(--text-secondary)]">
-                  <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" />
-                  <span>{isHindi ? 'भाड़ा (Freight), हम्माली, पैकिंग एवं अन्य अतिरिक्त प्रभारों की अलग प्रविष्टि' : 'Extracts Freight, Carriage, Hamali, Packaging & Extra Charges separately'}</span>
-                </div>
-                <div className="flex items-center gap-2 text-[var(--text-secondary)]">
-                  <ShieldCheck className="w-4 h-4 text-indigo-500 shrink-0" />
-                  <span>{isHindi ? 'खरीदार कंपनी एवं GSTIN सत्यापन गार्ड (गलत कंपनी का बिल इम्पोर्ट रोकता है)' : 'Buyer-Company & GSTIN Verification Guard (blocks invoices billed to other companies)'}</span>
-                </div>
-              </div>
+              {batchRows.length === 0 ? (
+                <>
+                  <div
+                    onClick={() => fileInputRef.current?.click()}
+                    onDragOver={(e) => {
+                      e.preventDefault();
+                      setIsDragOver(true);
+                    }}
+                    onDragLeave={() => setIsDragOver(false)}
+                    onDrop={handleDropFiles}
+                    className={`border-2 border-dashed rounded-2xl p-8 text-center cursor-pointer transition group ${
+                      isDragOver
+                        ? 'border-amber-500 bg-amber-500/10'
+                        : 'border-[var(--border-subtle)] hover:border-amber-500/60 hv-elevated hover:bg-[var(--hover-surface)]'
+                    }`}
+                  >
+                    {loading || batchScanning ? (
+                      <div className="flex flex-col items-center gap-3">
+                        <Loader2 className="w-10 h-10 text-amber-500 animate-spin" />
+                        <p className="text-xs font-semibold text-amber-500">
+                          {batchProgress
+                            ? (isHindi
+                                ? `स्कैन हो रहा है ${batchProgress.current}/${batchProgress.total}: ${batchProgress.fileName}`
+                                : `Scanning ${batchProgress.current}/${batchProgress.total}: ${batchProgress.fileName}`)
+                            : statusMsg}
+                        </p>
+                      </div>
+                    ) : (
+                      <div className="flex flex-col items-center gap-3">
+                        <div className="p-4 hv-pill-amber rounded-2xl border transition transform group-hover:scale-110">
+                          <UploadCloud className="w-8 h-8" />
+                        </div>
+                        <div>
+                          <p className="text-sm font-bold text-[var(--text-primary)]">
+                            {allowBatchAndRapidGrid
+                              ? (isHindi
+                                  ? `1 से 25 ${docLabel} PDF या हस्तलिखित फ़ोटो अपलोड / ड्रॉप करें`
+                                  : `Select or Drop 1–${MAX_BATCH_FILES} ${docLabel} PDFs or Handwritten Photos`)
+                              : (isHindi
+                                  ? `${docLabel} PDF या इमेज अपलोड करें`
+                                  : `Upload ${docLabel} PDF or Image`)}
+                          </p>
+                          <p className="text-xs text-[var(--text-muted)] mt-1">
+                            {allowBatchAndRapidGrid
+                              ? (isHindi
+                                  ? '1 फ़ाइल = विस्तृत आइटम जांच • 2–25 फ़ाइलें = बैच रिव्यू टेबल (1-क्लिक Save All Bills)'
+                                  : '1 file = detailed line-item review • 2–25 files = editable Batch Queue Table (1-click Save All Bills)')
+                              : (isHindi ? 'PDF, PNG, JPG, JPEG फ़ाइलें समर्थित हैं' : 'Supports PDF bills, scanned receipts, JPG, PNG')}
+                          </p>
+                        </div>
+                      </div>
+                    )}
+                  </div>
 
-              {(extractionFailed || errorMsg) && (
+                  {/* Highlights */}
+                  <div className="space-y-2 hv-elevated p-4 rounded-2xl border border-[var(--border-primary)] text-xs">
+                    <div className="flex items-center gap-2 text-[var(--text-secondary)]">
+                      <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" />
+                      <span>
+                        {isHindi
+                          ? '100% ऑफ़लाइन PDF एवं लोकल OCR (tesseract.js) — बिना AI कोटा या इंटरनेट के JPG/PNG और स्कैन बिल पढ़ें'
+                          : '100% Offline PDF & Local OCR (tesseract.js) — extracts PDFs & handwritten bill photos with zero HTTP 429 quota'}
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-2 text-[var(--text-secondary)]">
+                      <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" />
+                      <span>
+                        {isSalesMode
+                          ? (isHindi ? 'ग्राहक (Customer) लेज़र एवं आइटम मास्टर का स्वतः निर्माण' : 'Customer Ledgers & Supply Items auto-created if missing')
+                          : (isHindi ? 'सप्लायर/वेन्डर लेज़र एवं स्टॉक आइटम का स्वतः निर्माण (Auto-Create)' : 'Vendor Ledger & Stock Items auto-created if missing')}
+                      </span>
+                    </div>
+                    {!isSalesMode && (
+                      <div className="flex items-center gap-2 text-[var(--text-secondary)]">
+                        <ShieldCheck className="w-4 h-4 text-indigo-500 shrink-0" />
+                        <span>{isHindi ? 'खरीदार कंपनी एवं GSTIN सत्यापन गार्ड (गलत कंपनी का बिल इम्पोर्ट रोकता है)' : 'Buyer-Company & GSTIN Verification Guard (blocks invoices billed to other companies)'}</span>
+                      </div>
+                    )}
+                  </div>
+                </>
+              ) : (
+                /* BATCH QUEUE REVIEW TABLE (UP TO 25 PDFS / HANDWRITTEN BILL PHOTOS) */
+                <div
+                  onDragOver={(e) => {
+                    e.preventDefault();
+                    setIsDragOver(true);
+                  }}
+                  onDragLeave={() => setIsDragOver(false)}
+                  onDrop={handleDropFiles}
+                  className="space-y-3"
+                >
+                  {/* Batch Queue Header Bar */}
+                  <div className="flex flex-wrap items-center justify-between gap-2 hv-elevated p-3 rounded-2xl border border-[var(--border-primary)]">
+                    <div className="flex items-center gap-2 flex-wrap text-xs">
+                      <span className="font-extrabold text-[var(--text-primary)]">
+                        {isHindi ? `बैच बिल कतार (${batchRows.length}/${MAX_BATCH_FILES})` : `Batch Scan Queue (${batchRows.length}/${MAX_BATCH_FILES} Bills)`}
+                      </span>
+                      {batchScanning && batchProgress ? (
+                        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full hv-pill-amber border text-[11px] font-bold">
+                          <Loader2 className="w-3 h-3 animate-spin" />
+                          <span>
+                            {isHindi
+                              ? `स्कैन ${batchProgress.current}/${batchProgress.total}: ${batchProgress.fileName}`
+                              : `Scanning ${batchProgress.current}/${batchProgress.total}: ${batchProgress.fileName}`}
+                          </span>
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full hv-pill-emerald border text-[11px] font-bold">
+                          <CheckCircle2 className="w-3 h-3" />
+                          <span>{isHindi ? 'संपादन के लिए तैयार' : 'Ready for Review & 1-Click Post'}</span>
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="flex items-center gap-2 flex-wrap">
+                      {batchRows.length < MAX_BATCH_FILES && (
+                        <button
+                          type="button"
+                          disabled={batchScanning}
+                          onClick={() => batchAddInputRef.current?.click()}
+                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-amber-600 dark:text-amber-300 font-bold text-xs transition cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                        >
+                          <Plus className="w-3.5 h-3.5" />
+                          <span>{isHindi ? 'और PDF/फ़ोटो जोड़ें' : `Add More Files (${MAX_BATCH_FILES - batchRows.length} left)`}</span>
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        disabled={batchScanning}
+                        onClick={() => {
+                          batchPreviewUrlsRef.current.forEach((u) => {
+                            try { URL.revokeObjectURL(u); } catch {}
+                          });
+                          batchPreviewUrlsRef.current = [];
+                          setBatchRows([]);
+                          setBatchError(null);
+                          setPreviewBatchRow(null);
+                        }}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border border-[var(--border-subtle)] hv-surface hover:bg-[var(--hover-surface)] text-[var(--text-secondary)] font-semibold text-xs transition cursor-pointer disabled:opacity-50"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        <span>{isHindi ? 'कतार साफ़ करें' : 'Clear Queue'}</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  {batchError && (
+                    <div className="p-3 hv-pill-rose border rounded-xl text-xs font-bold flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <AlertCircle className="w-4 h-4 shrink-0" />
+                        <span>{batchError}</span>
+                      </div>
+                      <button type="button" onClick={() => setBatchError(null)}>
+                        <X className="w-4 h-4" />
+                      </button>
+                    </div>
+                  )}
+
+                  {/* Inline Quick Preview Drawer for Selected Batch Row */}
+                  {previewBatchRow && previewBatchRow.previewUrl && (
+                    <div className="hv-surface border border-amber-500/40 rounded-2xl overflow-hidden shadow-md">
+                      <div className="px-3.5 py-2 hv-elevated border-b border-[var(--border-primary)] flex items-center justify-between text-xs font-bold">
+                        <span className="truncate">
+                          {isHindi ? `बिल प्रीव्यू: ${previewBatchRow.fileName}` : `Bill Preview: ${previewBatchRow.fileName}`}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setPreviewBatchRow(null)}
+                          className="p-1 text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
+                        >
+                          <X className="w-4 h-4" />
+                        </button>
+                      </div>
+                      {previewBatchRow.isPdf ? (
+                        <iframe src={previewBatchRow.previewUrl} title={previewBatchRow.fileName} className="w-full h-64 bg-white" />
+                      ) : (
+                        <div className="p-2 bg-slate-950/70 flex justify-center max-h-72 overflow-auto">
+                          <img src={previewBatchRow.previewUrl} alt={previewBatchRow.fileName} className="max-h-64 object-contain rounded-lg" />
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {/* Editable Batch Review Table */}
+                  <div className="border border-[var(--border-primary)] rounded-2xl overflow-x-auto hv-surface shadow-sm">
+                    <table className="w-full text-xs text-left min-w-[920px]">
+                      <thead className="bg-[var(--bg-elevated)] text-[var(--text-secondary)] font-bold border-b border-[var(--border-primary)]">
+                        <tr>
+                          <th className="p-2.5 w-8 text-center">#</th>
+                          <th className="p-2.5 w-36">{isHindi ? 'फ़ाइल / प्रीव्यू' : 'File & Status'}</th>
+                          <th className="p-2.5 w-32">{isHindi ? 'बिल / इनवॉइस नं.' : 'Invoice No *'}</th>
+                          <th className="p-2.5 w-32">{isHindi ? 'दिनांक' : 'Date *'}</th>
+                          <th className="p-2.5 min-w-[180px]">{partyLabel} *</th>
+                          <th className="p-2.5 w-36">{isHindi ? 'GSTIN (वैकल्पिक)' : 'GSTIN'}</th>
+                          <th className="p-2.5 w-28 text-right">{isHindi ? 'कर योग्य ₹' : 'Taxable ₹ *'}</th>
+                          <th className="p-2.5 w-20 text-right">{isHindi ? 'GST %' : 'GST %'}</th>
+                          <th className="p-2.5 w-28 text-right">{isHindi ? 'कुल ₹' : 'Total ₹'}</th>
+                          <th className="p-2.5 w-20 text-center">{isHindi ? 'क्रिया' : 'Actions'}</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-[var(--border-primary)]">
+                        {batchRows.map((row, idx) => {
+                          const rowTaxable = Math.max(0, Number(row.taxableAmount) || 0);
+                          const rowTotal = Math.round((rowTaxable * (1 + (Number(row.gstPercent) || 0) / 100) + (Number(row.roundOff) || 0)) * 100) / 100;
+                          const matchedParty = row.partyName.trim()
+                            ? modeFilteredParties.some(
+                                (p) =>
+                                  p.name.trim().toLowerCase() === row.partyName.trim().toLowerCase() ||
+                                  (row.gstin && p.gstin && p.gstin.toUpperCase() === row.gstin.toUpperCase())
+                              )
+                            : false;
+                          const dateOk = Boolean(row.date && isDateInFinancialYear(normalizeDateISO(row.date) || row.date, fyRange.fyStart));
+
+                          return (
+                            <tr key={row.id} className="hover:bg-[var(--hover-surface)] transition align-top">
+                              <td className="p-2 text-center font-mono text-[var(--text-muted)] pt-3">{idx + 1}</td>
+                              <td className="p-2">
+                                <div className="flex items-center gap-1.5">
+                                  {row.isPdf ? (
+                                    <FileText className="w-3.5 h-3.5 text-amber-500 shrink-0" />
+                                  ) : (
+                                    <ImageIcon className="w-3.5 h-3.5 text-indigo-500 shrink-0" />
+                                  )}
+                                  <span className="truncate max-w-[95px] font-semibold text-[var(--text-primary)]" title={row.fileName}>
+                                    {row.fileName}
+                                  </span>
+                                </div>
+                                <div className="flex items-center gap-1.5 mt-1">
+                                  {row.status === 'SCANNING' || row.status === 'QUEUED' ? (
+                                    <span className="text-[10px] font-bold text-amber-500 inline-flex items-center gap-1">
+                                      <Loader2 className="w-2.5 h-2.5 animate-spin" />
+                                      {row.status === 'SCANNING' ? 'Scanning...' : 'Queued'}
+                                    </span>
+                                  ) : (
+                                    <span className={`text-[10px] font-bold ${row.parseSource === 'MANUAL_FALLBACK' ? 'text-amber-500' : 'text-emerald-500'}`}>
+                                      {row.parseSource === 'LOCAL_PDF'
+                                        ? 'PDF'
+                                        : row.parseSource === 'LOCAL_OCR'
+                                          ? 'OCR'
+                                          : row.parseSource === 'AI_VISION'
+                                            ? 'AI'
+                                            : 'Manual'}
+                                    </span>
+                                  )}
+                                  {row.previewUrl && (
+                                    <button
+                                      type="button"
+                                      onClick={() => setPreviewBatchRow(previewBatchRow?.id === row.id ? null : row)}
+                                      className="text-[10px] text-indigo-500 hover:underline font-bold inline-flex items-center gap-0.5 cursor-pointer"
+                                    >
+                                      <Eye className="w-2.5 h-2.5" />
+                                      <span>View</span>
+                                    </button>
+                                  )}
+                                </div>
+                              </td>
+                              <td className="p-2">
+                                <input
+                                  type="text"
+                                  value={row.invoiceNo}
+                                  onChange={(e) =>
+                                    setBatchRows((prev) => prev.map((r) => (r.id === row.id ? { ...r, invoiceNo: e.target.value } : r)))
+                                  }
+                                  placeholder="INV-001"
+                                  className="w-full hv-input border border-[var(--border-subtle)] rounded-lg px-2 py-1.5 text-xs font-mono focus:outline-none focus:border-amber-500"
+                                />
+                              </td>
+                              <td className="p-2">
+                                <input
+                                  type="date"
+                                  value={row.date}
+                                  onChange={(e) =>
+                                    setBatchRows((prev) => prev.map((r) => (r.id === row.id ? { ...r, date: e.target.value } : r)))
+                                  }
+                                  className={`w-full hv-input border rounded-lg px-1.5 py-1.5 text-xs font-mono focus:outline-none ${
+                                    dateOk ? 'border-[var(--border-subtle)] focus:border-amber-500' : 'border-rose-500 text-rose-500'
+                                  }`}
+                                />
+                              </td>
+                              <td className="p-2">
+                                <input
+                                  type="text"
+                                  list="hv-importer-party-list"
+                                  value={row.partyName}
+                                  onChange={(e) => {
+                                    const nextName = e.target.value;
+                                    const found = modeFilteredParties.find((p) => p.name.trim().toLowerCase() === nextName.trim().toLowerCase());
+                                    setBatchRows((prev) =>
+                                      prev.map((r) =>
+                                        r.id === row.id
+                                          ? {
+                                              ...r,
+                                              partyName: nextName,
+                                              gstin: !r.gstin && found?.gstin && found.gstin !== 'URP' ? found.gstin.toUpperCase() : r.gstin,
+                                            }
+                                          : r
+                                      )
+                                    );
+                                  }}
+                                  placeholder={isSalesMode ? 'Customer Name' : 'Vendor Name'}
+                                  className="w-full hv-input border border-[var(--border-subtle)] rounded-lg px-2 py-1.5 text-xs focus:outline-none focus:border-amber-500"
+                                />
+                                {row.partyName.trim() && (
+                                  <span className={`block text-[10px] font-semibold mt-0.5 ${matchedParty ? 'text-emerald-500' : 'text-amber-500'}`}>
+                                    {matchedParty ? '✓ Existing Ledger' : '+ Auto-Create Party'}
+                                  </span>
+                                )}
+                              </td>
+                              <td className="p-2">
+                                <input
+                                  type="text"
+                                  maxLength={15}
+                                  value={row.gstin}
+                                  onChange={(e) =>
+                                    setBatchRows((prev) => prev.map((r) => (r.id === row.id ? { ...r, gstin: e.target.value.toUpperCase() } : r)))
+                                  }
+                                  placeholder="Optional 15-char"
+                                  className="w-full hv-input border border-[var(--border-subtle)] rounded-lg px-2 py-1.5 text-xs font-mono uppercase focus:outline-none focus:border-amber-500"
+                                />
+                              </td>
+                              <td className="p-2">
+                                <input
+                                  type="number"
+                                  min="0"
+                                  step="0.01"
+                                  value={row.taxableAmount || ''}
+                                  onChange={(e) =>
+                                    setBatchRows((prev) =>
+                                      prev.map((r) => (r.id === row.id ? { ...r, taxableAmount: parseFloat(e.target.value) || 0 } : r))
+                                    )
+                                  }
+                                  placeholder="0.00"
+                                  className="w-full hv-input border border-[var(--border-subtle)] rounded-lg px-2 py-1.5 text-xs font-mono tabular-nums text-right font-bold focus:outline-none focus:border-amber-500"
+                                />
+                              </td>
+                              <td className="p-2">
+                                <select
+                                  value={row.gstPercent}
+                                  onChange={(e) =>
+                                    setBatchRows((prev) =>
+                                      prev.map((r) => (r.id === row.id ? { ...r, gstPercent: parseFloat(e.target.value) || 0 } : r))
+                                    )
+                                  }
+                                  className="w-full hv-input border border-[var(--border-subtle)] rounded-lg px-1 py-1.5 text-xs font-mono text-right focus:outline-none focus:border-amber-500"
+                                >
+                                  <option value={0}>0%</option>
+                                  <option value={5}>5%</option>
+                                  <option value={12}>12%</option>
+                                  <option value={18}>18%</option>
+                                  <option value={28}>28%</option>
+                                </select>
+                              </td>
+                              <td className="p-2.5 text-right font-mono tabular-nums font-extrabold text-[var(--text-primary)] pt-3">
+                                ₹{rowTotal.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                              </td>
+                              <td className="p-2 text-center pt-2.5">
+                                <div className="inline-flex items-center gap-1">
+                                  {row.detailedReview && (
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setEditingBatchRowId(row.id);
+                                        setFileName(row.fileName);
+                                        setParseSource(row.parseSource);
+                                        setOcrRawText(row.ocrRawText || '');
+                                        if (row.previewUrl) {
+                                          setAttachedPreviewUrl(row.previewUrl);
+                                          setAttachedPreviewIsPdf(row.isPdf);
+                                        }
+                                        setReviewData({
+                                          ...row.detailedReview!,
+                                          supplierName: row.partyName,
+                                          supplierGstin: row.gstin,
+                                          supplierInvoiceNo: row.invoiceNo,
+                                          invoiceDate: row.date,
+                                          dueDate: row.date,
+                                          items:
+                                            row.detailedReview!.items.length > 0
+                                              ? row.detailedReview!.items
+                                              : [
+                                                  {
+                                                    id: `itm_${row.id}`,
+                                                    itemName: `${isSalesMode ? 'Sales Supply' : 'Purchase Supply'} @ ${row.gstPercent}%`,
+                                                    hsnSacCode: '9997',
+                                                    quantity: 1,
+                                                    unit: 'NOS',
+                                                    rate: row.taxableAmount,
+                                                    discountPercent: 0,
+                                                    taxRate: row.gstPercent,
+                                                  },
+                                                ],
+                                        });
+                                      }}
+                                      title={isHindi ? 'लाइन आइटम एडिट करें' : 'Edit Line Items'}
+                                      className="px-1.5 py-1 rounded-lg text-[10px] font-bold hv-pill-indigo border cursor-pointer"
+                                    >
+                                      Items
+                                    </button>
+                                  )}
+                                  <button
+                                    type="button"
+                                    disabled={batchScanning}
+                                    onClick={() => setBatchRows((prev) => prev.filter((r) => r.id !== row.id))}
+                                    className="p-1 text-rose-500 hover:bg-rose-500/15 rounded-lg transition cursor-pointer disabled:opacity-40"
+                                    title={isHindi ? 'हटाएँ' : 'Remove row'}
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                  </button>
+                                </div>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+
+                  {/* Sticky Batch Save Footer */}
+                  <div className="hv-elevated p-4 rounded-2xl border border-[var(--border-primary)] flex flex-col sm:flex-row items-center justify-between gap-3">
+                    <div className="grid grid-cols-3 gap-4 text-xs w-full sm:w-auto">
+                      <div>
+                        <span className="block text-[10px] text-[var(--text-muted)]">{isHindi ? 'कुल कर योग्य' : 'Total Taxable'}</span>
+                        <span className="font-mono tabular-nums font-bold text-[var(--text-primary)]">
+                          ₹{batchSummary.taxable.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                        </span>
+                      </div>
+                      <div>
+                        <span className="block text-[10px] text-[var(--text-muted)]">{isHindi ? 'कुल GST कर' : 'Total GST'}</span>
+                        <span className="font-mono tabular-nums font-bold text-emerald-500">
+                          ₹{batchSummary.tax.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                        </span>
+                      </div>
+                      <div>
+                        <span className="block text-[10px] text-[var(--text-muted)]">{isHindi ? 'कुल बिल योग' : 'Batch Grand Total'}</span>
+                        <span className="font-mono tabular-nums font-extrabold text-amber-500 text-sm">
+                          ₹{batchSummary.total.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                        </span>
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      disabled={batchScanning || batchSaving || batchRows.length === 0}
+                      onClick={handleSaveBatchRows}
+                      className="w-full sm:w-auto px-6 py-2.5 bg-gradient-to-r from-amber-600 to-amber-700 hover:from-amber-500 hover:to-amber-600 disabled:opacity-50 text-white hv-keep-white font-extrabold rounded-xl shadow-lg shadow-amber-500/20 text-xs transition flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap"
+                    >
+                      {batchSaving ? <Loader2 className="w-4 h-4 animate-spin" /> : <CheckCircle2 className="w-4 h-4" />}
+                      <span>
+                        {batchSaving
+                          ? (isHindi ? 'बिल सेव हो रहे हैं...' : 'Posting Bills...')
+                          : (isHindi ? `सभी ${batchRows.length} बिल सेव करें (Save All Bills)` : `Save All Bills (${batchRows.length})`)}
+                      </span>
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {(extractionFailed || errorMsg) && batchRows.length === 0 && (
                 <div className="p-4 hv-pill-rose border rounded-2xl text-xs space-y-3 shadow-sm">
                   <div className="flex items-start gap-2.5 font-bold">
                     <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
@@ -3385,7 +5006,7 @@ export const PurchaseBillPDFImporter: React.FC<PurchaseBillPDFImporterProps> = (
                     >
                       <ArrowLeft className="w-3.5 h-3.5" />
                       <span>
-                        {isHindi ? 'मैन्युअल परचेज एंट्री जारी रखें' : 'Continue to Purchase Entry Manually'}
+                        {isHindi ? 'मैन्युअल एंट्री जारी रखें' : 'Continue Manually'}
                       </span>
                     </button>
                     <button
@@ -3401,19 +5022,262 @@ export const PurchaseBillPDFImporter: React.FC<PurchaseBillPDFImporterProps> = (
                 </div>
               )}
 
-              <div className="flex items-center justify-center pt-1">
+              {batchRows.length === 0 && (
+                <div className="flex items-center justify-center pt-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void purgeCurrentPurchaseScan();
+                      onClose();
+                    }}
+                    className="text-[11px] font-semibold text-[var(--text-muted)] hover:text-[var(--text-primary)] underline underline-offset-2 transition cursor-pointer"
+                  >
+                    {isHindi ? `या बिना स्कैन के मैन्युअल ${docLabel} एंट्री जारी रखें →` : `Or skip scanning and continue to ${docLabel} manually →`}
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* STEP 1B: TAB 2 — RAPID MONTH-END ENTRY GRID (KEYBOARD SPREADSHEET) */}
+          {!reviewData && !mismatchDialogVerification && allowBatchAndRapidGrid && importerTab === 'RAPID_GRID' && (
+            <div className="space-y-4 animate-fadeIn">
+              {/* Quick Fill Toolbar */}
+              <div className="hv-elevated p-3.5 rounded-2xl border border-[var(--border-primary)] flex flex-wrap items-center justify-between gap-3 text-xs">
+                <div className="flex flex-wrap items-center gap-3">
+                  <div className="flex items-center gap-1.5">
+                    <FileSpreadsheet className="w-4 h-4 text-indigo-500 shrink-0" />
+                    <span className="font-extrabold text-[var(--text-primary)]">
+                      {isHindi ? 'त्वरित स्प्रेडशीट प्रविष्टि' : 'Rapid Keyboard Grid'}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-[var(--text-muted)] font-semibold">{isHindi ? 'डिफ़ॉल्ट दिनांक:' : 'Default Date:'}</span>
+                    <input
+                      type="date"
+                      value={rapidDefaultDate}
+                      onChange={(e) => setRapidDefaultDate(e.target.value)}
+                      className="hv-input border border-[var(--border-subtle)] rounded-lg px-2 py-1 text-xs font-mono"
+                    />
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-[var(--text-muted)] font-semibold">{isHindi ? 'डिफ़ॉल्ट GST:' : 'Default GST:'}</span>
+                    <select
+                      value={rapidDefaultGst}
+                      onChange={(e) => setRapidDefaultGst(parseFloat(e.target.value) || 0)}
+                      className="hv-input border border-[var(--border-subtle)] rounded-lg px-2 py-1 text-xs font-mono"
+                    >
+                      <option value={0}>0%</option>
+                      <option value={5}>5%</option>
+                      <option value={12}>12%</option>
+                      <option value={18}>18%</option>
+                      <option value={28}>28%</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span className="text-[11px] text-indigo-500 font-bold hidden sm:inline">
+                    {isHindi ? '↵ Enter दबाएँ: अगला सेल / नई पंक्ति' : 'Press ↵ Enter in Taxable/GST to jump to next row'}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setRapidRows((prev) => [
+                        ...prev,
+                        ...Array.from({ length: 5 }, () => createBlankRapidRow(rapidDefaultDate, rapidDefaultGst)),
+                      ])
+                    }
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl hv-pill-indigo border font-bold text-xs cursor-pointer"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>+5 Rows</span>
+                  </button>
+                </div>
+              </div>
+
+              {rapidError && (
+                <div className="p-3 hv-pill-rose border rounded-xl text-xs font-bold flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <AlertCircle className="w-4 h-4 shrink-0" />
+                    <span>{rapidError}</span>
+                  </div>
+                  <button type="button" onClick={() => setRapidError(null)}>
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+              )}
+
+              {/* Spreadsheet Table */}
+              <div className="border border-[var(--border-primary)] rounded-2xl overflow-x-auto hv-surface shadow-sm">
+                <table className="w-full text-xs text-left min-w-[840px]">
+                  <thead className="bg-[var(--bg-elevated)] text-[var(--text-secondary)] font-bold border-b border-[var(--border-primary)]">
+                    <tr>
+                      <th className="p-2.5 w-10 text-center">#</th>
+                      <th className="p-2.5 w-32">{isHindi ? 'दिनांक *' : 'Date *'}</th>
+                      <th className="p-2.5 w-32">{isHindi ? 'बिल / इनवॉइस नं. *' : 'Bill No *'}</th>
+                      <th className="p-2.5 min-w-[190px]">{partyLabel} *</th>
+                      <th className="p-2.5 w-36">{isHindi ? 'GSTIN (वैकल्पिक)' : 'GSTIN (Optional)'}</th>
+                      <th className="p-2.5 w-28 text-right">{isHindi ? 'कर योग्य ₹ *' : 'Taxable ₹ *'}</th>
+                      <th className="p-2.5 w-20 text-right">{isHindi ? 'GST %' : 'GST %'}</th>
+                      <th className="p-2.5 w-28 text-right">{isHindi ? 'स्वतः योग ₹' : 'Auto Total ₹'}</th>
+                      <th className="p-2.5 w-10 text-center"></th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[var(--border-primary)]">
+                    {rapidRows.map((row, idx) => {
+                      const txNum = parseFloat(row.taxableAmount) || 0;
+                      const autoTotal = Math.round(txNum * (1 + (Number(row.gstPercent) || 0) / 100) * 100) / 100;
+                      const dateOk = Boolean(row.date && isDateInFinancialYear(normalizeDateISO(row.date) || row.date, fyRange.fyStart));
+                      const hasContent = Boolean(row.billNo.trim() || row.partyName.trim() || txNum > 0);
+                      const partyMatched = row.partyName.trim()
+                        ? modeFilteredParties.some((p) => p.name.trim().toLowerCase() === row.partyName.trim().toLowerCase())
+                        : false;
+
+                      return (
+                        <tr key={row.id} className="hover:bg-[var(--hover-surface)] transition">
+                          <td className="p-1.5 text-center font-mono text-[var(--text-muted)]">{idx + 1}</td>
+                          <td className="p-1.5">
+                            <input
+                              type="date"
+                              data-rapid={`${idx}-date`}
+                              value={row.date}
+                              onChange={(e) => handleRapidRowChange(row.id, 'date', e.target.value)}
+                              onKeyDown={(e) => handleRapidCellEnter(e, idx, 'date')}
+                              className={`w-full hv-input border rounded-lg px-2 py-1.5 text-xs font-mono focus:outline-none ${
+                                !hasContent || dateOk ? 'border-[var(--border-subtle)] focus:border-indigo-500' : 'border-rose-500 text-rose-500'
+                              }`}
+                            />
+                          </td>
+                          <td className="p-1.5">
+                            <input
+                              ref={(el) => {
+                                rapidBillNoInputRefs.current[row.id] = el;
+                              }}
+                              type="text"
+                              data-rapid={`${idx}-billNo`}
+                              value={row.billNo}
+                              onChange={(e) => handleRapidRowChange(row.id, 'billNo', e.target.value)}
+                              onKeyDown={(e) => handleRapidCellEnter(e, idx, 'billNo')}
+                              placeholder={isSalesMode ? 'INV-101' : 'BILL-101'}
+                              className="w-full hv-input border border-[var(--border-subtle)] focus:border-indigo-500 rounded-lg px-2.5 py-1.5 text-xs font-mono focus:outline-none"
+                            />
+                          </td>
+                          <td className="p-1.5">
+                            <input
+                              type="text"
+                              list="hv-importer-party-list"
+                              data-rapid={`${idx}-partyName`}
+                              value={row.partyName}
+                              onChange={(e) => handleRapidRowChange(row.id, 'partyName', e.target.value)}
+                              onKeyDown={(e) => handleRapidCellEnter(e, idx, 'partyName')}
+                              placeholder={isSalesMode ? 'Customer Name (type to search/add)' : 'Supplier Name (type to search/add)'}
+                              className="w-full hv-input border border-[var(--border-subtle)] focus:border-indigo-500 rounded-lg px-2.5 py-1.5 text-xs focus:outline-none"
+                            />
+                            {row.partyName.trim() && (
+                              <span className={`block text-[9px] font-semibold mt-0.5 px-1 ${partyMatched ? 'text-emerald-500' : 'text-amber-500'}`}>
+                                {partyMatched ? '✓ Existing Party' : '+ New Party Ledger'}
+                              </span>
+                            )}
+                          </td>
+                          <td className="p-1.5">
+                            <input
+                              type="text"
+                              maxLength={15}
+                              data-rapid={`${idx}-gstin`}
+                              value={row.gstin}
+                              onChange={(e) => handleRapidRowChange(row.id, 'gstin', e.target.value.toUpperCase())}
+                              onKeyDown={(e) => handleRapidCellEnter(e, idx, 'gstin')}
+                              placeholder="Optional GSTIN"
+                              className="w-full hv-input border border-[var(--border-subtle)] focus:border-indigo-500 rounded-lg px-2 py-1.5 text-xs font-mono uppercase focus:outline-none"
+                            />
+                          </td>
+                          <td className="p-1.5">
+                            <input
+                              type="number"
+                              min="0"
+                              step="0.01"
+                              data-rapid={`${idx}-taxableAmount`}
+                              value={row.taxableAmount}
+                              onChange={(e) => handleRapidRowChange(row.id, 'taxableAmount', e.target.value)}
+                              onKeyDown={(e) => handleRapidCellEnter(e, idx, 'taxableAmount')}
+                              placeholder="0.00"
+                              className="w-full hv-input border border-[var(--border-subtle)] focus:border-indigo-500 rounded-lg px-2 py-1.5 text-xs font-mono tabular-nums text-right font-bold focus:outline-none"
+                            />
+                          </td>
+                          <td className="p-1.5">
+                            <select
+                              data-rapid={`${idx}-gstPercent`}
+                              value={row.gstPercent}
+                              onChange={(e) => handleRapidRowChange(row.id, 'gstPercent', parseFloat(e.target.value) || 0)}
+                              onKeyDown={(e) => handleRapidCellEnter(e, idx, 'gstPercent')}
+                              className="w-full hv-input border border-[var(--border-subtle)] focus:border-indigo-500 rounded-lg px-1.5 py-1.5 text-xs font-mono text-right focus:outline-none"
+                            >
+                              <option value={0}>0%</option>
+                              <option value={5}>5%</option>
+                              <option value={12}>12%</option>
+                              <option value={18}>18%</option>
+                              <option value={28}>28%</option>
+                            </select>
+                          </td>
+                          <td className="p-2 text-right font-mono tabular-nums font-extrabold text-[var(--text-primary)]">
+                            ₹{autoTotal.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                          </td>
+                          <td className="p-1.5 text-center">
+                            {rapidRows.length > 1 && (
+                              <button
+                                type="button"
+                                onClick={() => setRapidRows((prev) => prev.filter((r) => r.id !== row.id))}
+                                className="p-1 text-rose-500 hover:bg-rose-500/15 rounded-lg transition cursor-pointer"
+                                title="Delete row"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+
+              {/* Sticky Rapid Grid Footer */}
+              <div className="hv-elevated p-4 rounded-2xl border border-[var(--border-primary)] flex flex-col sm:flex-row items-center justify-between gap-3">
+                <div className="grid grid-cols-3 gap-4 text-xs w-full sm:w-auto">
+                  <div>
+                    <span className="block text-[10px] text-[var(--text-muted)]">{isHindi ? 'सक्रिय बिल' : 'Bills Ready'}</span>
+                    <span className="font-mono tabular-nums font-bold text-[var(--text-primary)]">{rapidSummary.activeCount}</span>
+                  </div>
+                  <div>
+                    <span className="block text-[10px] text-[var(--text-muted)]">{isHindi ? 'कर योग्य + GST' : 'Taxable + GST'}</span>
+                    <span className="font-mono tabular-nums font-bold text-emerald-500">
+                      ₹{rapidSummary.taxable.toLocaleString('en-IN', { minimumFractionDigits: 2 })} + ₹{rapidSummary.tax.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="block text-[10px] text-[var(--text-muted)]">{isHindi ? 'कुल योग' : 'Grand Total'}</span>
+                    <span className="font-mono tabular-nums font-extrabold text-indigo-500 text-sm">
+                      ₹{rapidSummary.total.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                    </span>
+                  </div>
+                </div>
+
                 <button
                   type="button"
-                  onClick={() => {
-                    void purgeCurrentPurchaseScan();
-                    onClose();
-                  }}
-                  className="text-[11px] font-semibold text-[var(--text-muted)] hover:text-[var(--text-primary)] underline underline-offset-2 transition cursor-pointer"
+                  disabled={rapidSaving || rapidSummary.activeCount === 0}
+                  onClick={handleSaveRapidGridRows}
+                  className="w-full sm:w-auto px-6 py-2.5 bg-gradient-to-r from-indigo-600 to-indigo-700 hover:from-indigo-500 hover:to-indigo-600 disabled:opacity-50 text-white hv-keep-white font-extrabold rounded-xl shadow-lg shadow-indigo-500/20 text-xs transition flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap"
                 >
-                  {isHindi ? 'या बिना स्कैन के मैन्युअल परचेज एंट्री जारी रखें →' : 'Or skip scanning and continue to Purchase Entry manually →'}
+                  {rapidSaving ? <Loader2 className="w-4 h-4 animate-spin" /> : <CheckCircle2 className="w-4 h-4" />}
+                  <span>
+                    {rapidSaving
+                      ? (isHindi ? 'बिल सेव हो रहे हैं...' : 'Posting Bills...')
+                      : (isHindi ? `सभी ${rapidSummary.activeCount} बिल सेव करें (Save All Bills)` : `Save All Bills (${rapidSummary.activeCount})`)}
+                  </span>
                 </button>
               </div>
-            </>
+            </div>
           )}
 
           {/* STEP 2: REVIEW & CONFIRMATION SCREEN */}
@@ -3529,6 +5393,16 @@ export const PurchaseBillPDFImporter: React.FC<PurchaseBillPDFImporterProps> = (
                       <span>{isHindi ? 'AI से बेहतर करें' : 'Enhance with AI'}</span>
                     </button>
                   )}
+                  {allowBatchAndRapidGrid && (
+                    <button
+                      type="button"
+                      onClick={handleMoveSingleReviewToBatch}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-amber-500/40 bg-amber-500/15 hover:bg-amber-500/25 text-[11px] font-bold text-amber-700 dark:text-amber-300 transition cursor-pointer"
+                    >
+                      <Layers className="w-3 h-3" />
+                      <span>{editingBatchRowId ? (isHindi ? 'बैच कतार पर लौटें' : 'Back to Batch Table') : (isHindi ? 'बैच में जोड़ें (+ और बिल)' : 'Move to Batch Queue')}</span>
+                    </button>
+                  )}
                   <button
                     onClick={() => {
                       void purgeCurrentPurchaseScan();
@@ -3539,6 +5413,7 @@ export const PurchaseBillPDFImporter: React.FC<PurchaseBillPDFImporterProps> = (
                       setOcrRawText('');
                       setShowOcrText(false);
                       setShowBillPreview(false);
+                      setEditingBatchRowId(null);
                       setReviewData(null);
                       setValidationError(null);
                       setAdminOverrideRecord(null);
@@ -3727,30 +5602,35 @@ export const PurchaseBillPDFImporter: React.FC<PurchaseBillPDFImporterProps> = (
                 </div>
               )}
 
-              {/* Vendor & Invoice Meta Controls */}
+              {/* Party & Invoice Meta Controls */}
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4 hv-elevated p-4 md:p-5 rounded-2xl border border-[var(--border-primary)]">
                 {/* Party Name */}
                 <div className="space-y-1.5 md:col-span-2">
                   <div className="flex items-center justify-between">
                     <label className="text-xs font-bold text-[var(--text-secondary)] flex items-center gap-1.5">
                       <Building2 className="w-3.5 h-3.5 text-amber-500" />
-                      <span>{isHindi ? 'सप्लायर / वेन्डर का नाम (Supplier Name)' : 'Supplier / Vendor Name'}</span>
+                      <span>
+                        {isSalesMode
+                          ? (isHindi ? 'ग्राहक का नाम (Customer Name)' : 'Customer / Party Name')
+                          : (isHindi ? 'सप्लायर / वेन्डर का नाम (Supplier Name)' : 'Supplier / Vendor Name')}
+                      </span>
                     </label>
-                    {data.parties.some(p => p.name.trim().toLowerCase() === reviewData.supplierName.trim().toLowerCase() || (reviewData.supplierGstin && p.gstin === reviewData.supplierGstin)) ? (
+                    {modeFilteredParties.some(p => p.name.trim().toLowerCase() === reviewData.supplierName.trim().toLowerCase() || (reviewData.supplierGstin && p.gstin === reviewData.supplierGstin)) ? (
                       <span className="text-[11px] hv-pill-emerald font-medium flex items-center gap-1 px-2 py-0.5 rounded-full border">
-                        <CheckCircle2 className="w-3 h-3" /> {isHindi ? 'मौजूदा वेन्डर मिला' : 'Existing Vendor Matched'}
+                        <CheckCircle2 className="w-3 h-3" /> {isSalesMode ? (isHindi ? 'मौजूदा ग्राहक मिला' : 'Existing Customer Matched') : (isHindi ? 'मौजूदा वेन्डर मिला' : 'Existing Vendor Matched')}
                       </span>
                     ) : (
                       <span className="text-[11px] hv-pill-amber font-medium flex items-center gap-1 px-2 py-0.5 rounded-full border">
-                        <Plus className="w-3 h-3" /> {isHindi ? 'नया वेन्डर लेज़र बनेगा' : 'New Vendor Ledger Will Be Created'}
+                        <Plus className="w-3 h-3" /> {isSalesMode ? (isHindi ? 'नया ग्राहक लेज़र बनेगा' : 'New Customer Ledger Will Be Created') : (isHindi ? 'नया वेन्डर लेज़र बनेगा' : 'New Vendor Ledger Will Be Created')}
                       </span>
                     )}
                   </div>
                   <input
                     type="text"
+                    list="hv-importer-party-list"
                     value={reviewData.supplierName}
                     onChange={(e) => setReviewData({ ...reviewData, supplierName: e.target.value })}
-                    placeholder="Enter Supplier Vendor Name"
+                    placeholder={isSalesMode ? 'Enter Customer Name' : 'Enter Supplier Vendor Name'}
                     className="w-full hv-input border border-[var(--border-subtle)] focus:border-amber-500 rounded-xl px-3.5 py-2 text-sm focus:outline-none"
                   />
                 </div>
@@ -3758,13 +5638,13 @@ export const PurchaseBillPDFImporter: React.FC<PurchaseBillPDFImporterProps> = (
                 {/* GSTIN */}
                 <div className="space-y-1.5">
                   <label className="text-xs font-semibold text-[var(--text-secondary)]">
-                    {isHindi ? 'सप्लायर GSTIN' : 'Supplier GSTIN'}
+                    {isSalesMode ? (isHindi ? 'ग्राहक GSTIN' : 'Customer GSTIN') : (isHindi ? 'सप्लायर GSTIN' : 'Supplier GSTIN')}
                   </label>
                   <input
                     type="text"
                     value={reviewData.supplierGstin}
                     onChange={(e) => setReviewData({ ...reviewData, supplierGstin: e.target.value.toUpperCase() })}
-                    placeholder="15-digit GSTIN"
+                    placeholder="15-digit GSTIN (Optional)"
                     className="w-full hv-input border border-[var(--border-subtle)] focus:border-amber-500 rounded-xl px-3.5 py-2 text-sm font-mono focus:outline-none"
                   />
                 </div>
@@ -4155,10 +6035,16 @@ export const PurchaseBillPDFImporter: React.FC<PurchaseBillPDFImporterProps> = (
                   </div>
                   <button
                     onClick={handleConfirmAndSave}
-                    className="px-6 py-2.5 bg-gradient-to-r from-amber-600 to-amber-700 hover:from-amber-500 hover:to-amber-600 text-white hv-keep-white font-bold rounded-xl shadow-lg shadow-amber-500/20 text-xs transition transform active:scale-95 flex items-center gap-2"
+                    className="px-6 py-2.5 bg-gradient-to-r from-amber-600 to-amber-700 hover:from-amber-500 hover:to-amber-600 text-white hv-keep-white font-bold rounded-xl shadow-lg shadow-amber-500/20 text-xs transition transform active:scale-95 flex items-center gap-2 cursor-pointer"
                   >
                     <CheckCircle2 className="w-4 h-4" />
-                    <span>{isHindi ? 'सहमत होकर परचेज बिल सहेजें' : 'Confirm & Post Purchase Bill'}</span>
+                    <span>
+                      {editingBatchRowId
+                        ? (isHindi ? 'बैच पंक्ति अपडेट करें' : 'Update Batch Row')
+                        : isSalesMode
+                          ? (isHindi ? 'सहमत होकर सेल इनवॉइस सहेजें' : 'Confirm & Post Sales Invoice')
+                          : (isHindi ? 'सहमत होकर परचेज बिल सहेजें' : 'Confirm & Post Purchase Bill')}
+                    </span>
                   </button>
                 </div>
               </div>
