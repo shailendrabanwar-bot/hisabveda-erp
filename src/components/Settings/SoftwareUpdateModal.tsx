@@ -90,7 +90,11 @@ export const SoftwareUpdateModal: React.FC<SoftwareUpdateModalProps> = ({
   const [checking, setChecking] = useState(false);
   const [updateAvailable, setUpdateAvailable] = useState(Boolean(desktopUpdateState?.available));
   const [newVersion, setNewVersion] = useState<string | null>(desktopUpdateState?.version || null);
-  const [resolvedExeUrl, setResolvedExeUrl] = useState<string | null>(desktopUpdateState?.downloadUrl || null);
+  const [resolvedExeUrl, setResolvedExeUrl] = useState<string | null>(
+    desktopUpdateState?.downloadUrl && (canViewGitHubLinks || !isGitHubUrl(desktopUpdateState.downloadUrl))
+      ? desktopUpdateState.downloadUrl
+      : null
+  );
   const [resolvedExeName, setResolvedExeName] = useState<string | null>(desktopUpdateState?.assetName || null);
   const [downloadProgress, setDownloadProgress] = useState<DesktopUpdateProgress | null>(
     desktopUpdateState?.progress || null
@@ -226,7 +230,9 @@ export const SoftwareUpdateModal: React.FC<SoftwareUpdateModalProps> = ({
     if (!desktopUpdateState) return;
     if (desktopUpdateState.available) setUpdateAvailable(true);
     if (desktopUpdateState.version) setNewVersion(desktopUpdateState.version);
-    if (desktopUpdateState.downloadUrl) setResolvedExeUrl(desktopUpdateState.downloadUrl);
+    if (desktopUpdateState.downloadUrl && (canViewGitHubLinks || !isGitHubUrl(desktopUpdateState.downloadUrl))) {
+      setResolvedExeUrl(desktopUpdateState.downloadUrl);
+    }
     if (desktopUpdateState.assetName) setResolvedExeName(desktopUpdateState.assetName);
     if (typeof desktopUpdateState.updateFailed === 'boolean') {
       setUpdateFailed(desktopUpdateState.updateFailed);
@@ -842,40 +848,42 @@ export const SoftwareUpdateModal: React.FC<SoftwareUpdateModalProps> = ({
                   <Zap className={`w-3.5 h-3.5 ${isApplyingWebUpdate ? 'animate-spin' : ''}`} />
                   <span>
                     {isHindi
-                      ? 'इंस्टेंट अपडेट (ऐप रीलोड करें)'
-                      : 'Instant Update (Reload App)'}
+                      ? 'सॉफ़्टवेयर अभी अपडेट करें (HisabVeda Official)'
+                      : 'Update HisabVeda ERP Now'}
                   </span>
                 </button>
-                <button
-                  type="button"
-                  onClick={() => void handleOpenManualUpdateDownload()}
-                  className="px-3.5 py-2 rounded-lg hv-surface hover:bg-[var(--hover-surface)] border border-[var(--border-subtle)] text-[var(--text-primary)] font-bold text-xs flex items-center gap-1.5 cursor-pointer"
-                >
-                  <ExternalLink className="w-3.5 h-3.5" />
-                  <span>
-                    {canViewGitHubLinks
-                      ? (isHindi ? 'ब्राउज़र में .zip सेटअप डाउनलोड करें' : 'Download Setup (.zip) in Browser')
-                      : (isHindi ? 'hisabveda.com से डाउनलोड करें' : 'Download from hisabveda.com')}
-                  </span>
-                </button>
-                <button
-                  type="button"
-                  onClick={handleRetryDesktopDownload}
-                  className={`px-3.5 py-2 rounded-lg font-bold text-xs flex items-center gap-1.5 cursor-pointer ${
-                    updateFailed
-                      ? 'bg-amber-600 hover:bg-amber-500 text-white hv-keep-white shadow'
-                      : 'hv-surface hover:bg-[var(--hover-surface)] border border-[var(--border-subtle)] text-[var(--text-primary)]'
-                  }`}
-                >
-                  <RefreshCw className="w-3.5 h-3.5" />
-                  <span>
-                    {updateFailed
-                      ? (isHindi ? 'अपडेट विफल / पुनः प्रयास करें' : 'Update Failed / Retry')
-                      : downloadStalled
-                        ? (isHindi ? 'पुनः प्रयास करें' : 'Retry Download')
-                        : (isHindi ? 'डेस्कटॉप इंस्टॉलर डाउनलोड करें' : 'Download Installer (.zip)')}
-                  </span>
-                </button>
+                {isSuperAdmin && (
+                  <button
+                    type="button"
+                    onClick={() => void handleOpenManualUpdateDownload()}
+                    className="px-3.5 py-2 rounded-lg hv-surface hover:bg-[var(--hover-surface)] border border-[var(--border-subtle)] text-[var(--text-primary)] font-bold text-xs flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <ExternalLink className="w-3.5 h-3.5" />
+                    <span>
+                      {isHindi ? 'ब्राउज़र में .zip सेटअप डाउनलोड करें' : 'Download Setup (.zip) in Browser'}
+                    </span>
+                  </button>
+                )}
+                {isSuperAdmin && (
+                  <button
+                    type="button"
+                    onClick={handleRetryDesktopDownload}
+                    className={`px-3.5 py-2 rounded-lg font-bold text-xs flex items-center gap-1.5 cursor-pointer ${
+                      updateFailed
+                        ? 'bg-amber-600 hover:bg-amber-500 text-white hv-keep-white shadow'
+                        : 'hv-surface hover:bg-[var(--hover-surface)] border border-[var(--border-subtle)] text-[var(--text-primary)]'
+                    }`}
+                  >
+                    <RefreshCw className="w-3.5 h-3.5" />
+                    <span>
+                      {updateFailed
+                        ? (isHindi ? 'अपडेट विफल / पुनः प्रयास करें' : 'Update Failed / Retry')
+                        : downloadStalled
+                          ? (isHindi ? 'पुनः प्रयास करें' : 'Retry Download')
+                          : (isHindi ? 'डेस्कटॉप इंस्टॉलर डाउनलोड करें' : 'Download Installer (.zip)')}
+                    </span>
+                  </button>
+                )}
               </div>
 
               <p className="text-[11px] text-[var(--text-muted)] font-mono">

@@ -11,6 +11,7 @@ import {
 import { resolveApiUrl } from './apiBase';
 
 const MACHINE_ID_STORAGE_KEY = 'sna_machine_fingerprint_v1';
+const PERSISTENT_HWID_COOKIE = 'hv_persistent_hwid_v1';
 export const MOBILE_MACHINE_ID_STORAGE_KEY = 'hv_mobile_machine_id_v1';
 export const DEVICE_REGISTRY_STORAGE_KEY_PREFIX = 'hv_device_registry_v1_';
 export const CLOCK_WATERMARK_STORAGE_KEY = 'hv_clock_watermark_v1';
@@ -325,7 +326,9 @@ export function isValidMachineIdFormat(id?: string | null): boolean {
   return (
     /^HV-HWID-[A-F0-9]{16,64}$/.test(clean) ||
     /^HV-MOB-[A-Z0-9]{6,16}$/.test(clean) ||
-    /^HV-PC-[A-Z0-9]{6,16}$/.test(clean)
+    /^HV-PC-[A-Z0-9]{6,16}$/.test(clean) ||
+    /^HV-WEB-[A-Z0-9]{6,16}$/.test(clean) ||
+    /^HV-WIN-[A-Z0-9]{6,16}$/.test(clean)
   );
 }
 
@@ -619,24 +622,61 @@ export async function readHardwareIdFromIndexedDB(): Promise<string | null> {
   });
 }
 
+function readCookieHwid(): string | null {
+  try {
+    if (typeof document === 'undefined' || !document.cookie) return null;
+    const match = document.cookie
+      .split(';')
+      .map((part) => part.trim())
+      .find((part) => part.startsWith(`${PERSISTENT_HWID_COOKIE}=`));
+    if (!match) return null;
+    const raw = decodeURIComponent(match.slice(PERSISTENT_HWID_COOKIE.length + 1)).trim().toUpperCase();
+    return isValidMachineIdFormat(raw) && raw !== 'ANY_HARDWARE_ID' ? raw : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeCookieHwid(hwid: string): void {
+  try {
+    if (typeof document === 'undefined') return;
+    const clean = (hwid || '').trim().toUpperCase();
+    if (!clean) return;
+    const maxAgeTenYears = 10 * 365 * 24 * 60 * 60;
+    document.cookie = `${PERSISTENT_HWID_COOKIE}=${encodeURIComponent(clean)}; path=/; max-age=${maxAgeTenYears}; SameSite=Lax`;
+  } catch {
+    // ignore cookie errors in restricted contexts
+  }
+}
+
+function fnv1aHashHex(input: string): string {
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < input.length; i++) {
+    hash ^= input.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193);
+  }
+  return (hash >>> 0).toString(16).toUpperCase().padStart(8, '0');
+}
+
 function computeDeterministicBrowserHardwareId(): string {
-  const signals = getHardwareFingerprintSignals();
+  const nav = typeof navigator !== 'undefined' ? (navigator as any) : null;
+  const scr = typeof screen !== 'undefined' ? screen : null;
+  let timeZone = 'UNKNOWN_TZ';
+  try {
+    timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UNKNOWN_TZ';
+  } catch {
+    // ignore
+  }
   const canonicalSeed = [
-    'HISABVEDA-HWID-DET-V4',
-    signals.webglVendor,
-    signals.webglRenderer,
-    signals.canvasHash,
-    String(signals.screenWidth),
-    String(signals.screenHeight),
-    String(signals.colorDepth),
-    String(signals.devicePixelRatio),
-    String(signals.hardwareConcurrency),
-    String(signals.deviceMemory),
-    String(signals.maxTouchPoints),
-    signals.platform,
+    String(nav?.platform || 'UNKNOWN_PLAT'),
+    String(nav?.hardwareConcurrency || 0),
+    String(nav?.deviceMemory || 0),
+    `${scr?.width || 0}x${scr?.height || 0}x${scr?.colorDepth || 0}`,
+    timeZone,
+    String(nav?.language || 'en'),
   ].join('|');
-  const hex8 = sha256HexSync(canonicalSeed).slice(0, 8).toUpperCase();
-  return isTouchOrMobileDevice() ? `HV-MOB-${hex8}` : `HV-PC-${hex8}`;
+  const hex8 = fnv1aHashHex(canonicalSeed);
+  return isTouchOrMobileDevice() ? `HV-MOB-${hex8}` : `HV-WEB-${hex8}`;
 }
 
 export async function cacheSealedEnvelopeInIndexedDB(
@@ -750,11 +790,13 @@ export async function hydrateAndSyncDeterministicHardwareId(): Promise<{
 
 export function getOrGenerateMachineId(): string {
   try {
+    // Priority 1: Electron Desktop Native Hardware Machine ID
     if (typeof window !== 'undefined' && window.hisabvedaDesktop?.getMachineId) {
       const desktopId = window.hisabvedaDesktop.getMachineId();
       if (desktopId && typeof desktopId === 'string' && desktopId.trim()) {
         const normalized = desktopId.trim().toUpperCase();
         safeWriteLocalStorage(MACHINE_ID_STORAGE_KEY, normalized);
+        writeCookieHwid(normalized);
         void cacheHardwareIdInIndexedDB(normalized);
         return normalized;
       }
@@ -768,38 +810,32 @@ export function getOrGenerateMachineId(): string {
       return `HV-HWID-${sha256HexSync(nodeSeed)}`;
     }
 
-    // Real Browser Runtime (DOM + Canvas + Screen available):
-    // Compute 100% deterministic SHA-256 Hardware Fingerprint across immutable GPU/Canvas/Screen/CPU signals
-    // so Normal Browser, Incognito Mode, and cleared-cache sessions ALWAYS produce the exact same ID.
-    if (typeof document !== 'undefined' && typeof screen !== 'undefined') {
-      const deterministicId = computeDeterministicBrowserHardwareId();
-      safeWriteLocalStorage(MOBILE_MACHINE_ID_STORAGE_KEY, deterministicId);
-      safeWriteLocalStorage(MACHINE_ID_STORAGE_KEY, deterministicId);
-      void cacheHardwareIdInIndexedDB(deterministicId);
-      return deterministicId;
+    // Priority 2: Existing localStorage or persistent 10-year cookie ID (sync both so cache clearing never changes ID)
+    const storedLocalId = (safeReadLocalStorage(MACHINE_ID_STORAGE_KEY) || '').trim().toUpperCase();
+    const cookieId = readCookieHwid();
+    const existingCandidate =
+      (isValidMachineIdFormat(storedLocalId) && storedLocalId !== 'ANY_HARDWARE_ID' ? storedLocalId : null) ||
+      cookieId;
+
+    if (existingCandidate) {
+      safeWriteLocalStorage(MACHINE_ID_STORAGE_KEY, existingCandidate);
+      safeWriteLocalStorage(MOBILE_MACHINE_ID_STORAGE_KEY, existingCandidate);
+      writeCookieHwid(existingCandidate);
+      void cacheHardwareIdInIndexedDB(existingCandidate);
+      return existingCandidate;
     }
 
-    // Headless test environment without DOM/Screen (e.g. unit test mocks)
-    const existingMobileId = (safeReadLocalStorage(MOBILE_MACHINE_ID_STORAGE_KEY) || '').trim().toUpperCase();
-    if (/^HV-(MOB|PC)-[A-Z0-9]{6,16}$/.test(existingMobileId)) {
-      safeWriteLocalStorage(MACHINE_ID_STORAGE_KEY, existingMobileId);
-      return existingMobileId;
-    }
-
-    const legacyStoredId = (safeReadLocalStorage(MACHINE_ID_STORAGE_KEY) || '').trim().toUpperCase();
-    if (/^HV-(MOB|PC)-[A-Z0-9]{6,16}$/.test(legacyStoredId)) {
-      safeWriteLocalStorage(MOBILE_MACHINE_ID_STORAGE_KEY, legacyStoredId);
-      return legacyStoredId;
-    }
-
-    const deterministicFallback = computeDeterministicBrowserHardwareId();
-    safeWriteLocalStorage(MOBILE_MACHINE_ID_STORAGE_KEY, deterministicFallback);
-    safeWriteLocalStorage(MACHINE_ID_STORAGE_KEY, deterministicFallback);
-    return deterministicFallback;
+    // Priority 3: Deterministic FNV-1a browser hardware fingerprint (HV-MOB- or HV-WEB-)
+    const deterministicId = computeDeterministicBrowserHardwareId();
+    safeWriteLocalStorage(MOBILE_MACHINE_ID_STORAGE_KEY, deterministicId);
+    safeWriteLocalStorage(MACHINE_ID_STORAGE_KEY, deterministicId);
+    writeCookieHwid(deterministicId);
+    void cacheHardwareIdInIndexedDB(deterministicId);
+    return deterministicId;
   } catch {
     return isTouchOrMobileDevice()
-      ? `HV-MOB-${sha256HexSync('HISABVEDA-FALLBACK-MOB-V4').slice(0, 8)}`
-      : `HV-PC-${sha256HexSync('HISABVEDA-FALLBACK-PC-V4').slice(0, 8)}`;
+      ? `HV-MOB-${fnv1aHashHex('HISABVEDA-FALLBACK-MOB-V4')}`
+      : `HV-WEB-${fnv1aHashHex('HISABVEDA-FALLBACK-WEB-V4')}`;
   }
 }
 

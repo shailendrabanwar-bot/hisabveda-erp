@@ -1919,7 +1919,9 @@ export default function App() {
         available: true,
         version: ver,
         updateFailed: failedPreviously,
-        ...(info?.downloadUrl ? { downloadUrl: String(info.downloadUrl) } : {}),
+        ...(info?.downloadUrl && !/github(?:usercontent)?\.com/i.test(String(info.downloadUrl))
+          ? { downloadUrl: String(info.downloadUrl) }
+          : {}),
         ...(info?.assetName ? { assetName: String(info.assetName) } : {}),
         error: failureMsg,
       }));
@@ -8895,7 +8897,9 @@ export default function App() {
                     type="button"
                     onClick={() => {
                       setDesktopUpdateState((prev) => ({ ...prev, updateFailed: false, error: null }));
-                      void window.hisabvedaDesktop?.downloadUpdate?.(desktopUpdateState.downloadUrl || undefined);
+                      void window.hisabvedaDesktop?.downloadUpdate?.(
+                        isSuperAdmin ? desktopUpdateState.downloadUrl || undefined : undefined
+                      );
                     }}
                     className="px-3 py-1 rounded-lg bg-amber-600 hover:bg-amber-500 text-white hv-keep-white font-bold text-[11px] transition cursor-pointer shadow"
                   >
