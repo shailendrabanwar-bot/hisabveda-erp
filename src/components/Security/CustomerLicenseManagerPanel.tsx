@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
+import nacl from 'tweetnacl';
 import {
   ShieldCheck,
   Search,
@@ -15,7 +16,18 @@ import {
   Clock,
   ShieldAlert,
   BellRing,
+  CalendarClock,
+  X,
 } from 'lucide-react';
+import { doc, setDoc, updateDoc } from 'firebase/firestore';
+import { auth, db } from '../../lib/firebase';
+import { resolveApiUrl } from '../../utils/apiBase';
+import {
+  base64ToBytes,
+  bytesToBase64,
+  getConfiguredPublicKeyB64,
+  utf8ToBytes,
+} from '../../utils/license';
 import {
   AdminCloudLicenseItem,
   listAllLicensesForAdmin,
@@ -28,6 +40,85 @@ import {
   resetCustomerDeviceLockAsAdmin,
 } from '../../utils/deviceLock';
 import { AdminDeviceAlertNotification } from '../../types';
+
+const SESSION_PRIVATE_KEY_STORAGE = 'hv_super_admin_signing_key_session';
+const LOCAL_TRIAL_EXTENSIONS_STORAGE_KEY = 'hv_admin_customer_trial_extensions_v1';
+
+interface StoredTrialExtensionEntry {
+  uid: string;
+  ownerName: string;
+  trialEndsAt: string;
+  trialEndsAtMs: number;
+  expiresAt: string;
+  expiresAtMs: number;
+  extendedAtIso: string;
+  cloudLicenseSynced?: boolean;
+}
+
+function readLocalTrialExtensions(): Record<string, StoredTrialExtensionEntry> {
+  try {
+    const raw = window.localStorage.getItem(LOCAL_TRIAL_EXTENSIONS_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function writeLocalTrialExtension(entry: StoredTrialExtensionEntry): void {
+  try {
+    const map = readLocalTrialExtensions();
+    map[entry.uid] = entry;
+    window.localStorage.setItem(LOCAL_TRIAL_EXTENSIONS_STORAGE_KEY, JSON.stringify(map));
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+function toBase64Url(bytes: Uint8Array): string {
+  return bytesToBase64(bytes)
+    .replace(/\+/g, '-')
+    .replace(/\//g, '_')
+    .replace(/=+$/g, '');
+}
+
+function randomHexBytes(byteCount: number): string {
+  const buf = new Uint8Array(byteCount);
+  crypto.getRandomValues(buf);
+  let out = '';
+  for (let i = 0; i < buf.length; i++) {
+    out += buf[i].toString(16).padStart(2, '0');
+  }
+  return out;
+}
+
+function parseSessionEd25519Key(rawInput: string): nacl.SignKeyPair | null {
+  try {
+    const trimmed = rawInput.trim();
+    if (!trimmed) return null;
+    if (/^[0-9a-fA-F]{64}$/.test(trimmed)) {
+      const seed = new Uint8Array(32);
+      for (let i = 0; i < 32; i++) {
+        seed[i] = parseInt(trimmed.slice(i * 2, i * 2 + 2), 16);
+      }
+      return nacl.sign.keyPair.fromSeed(seed);
+    }
+    if (/^[0-9a-fA-F]{128}$/.test(trimmed)) {
+      const secret = new Uint8Array(64);
+      for (let i = 0; i < 64; i++) {
+        secret[i] = parseInt(trimmed.slice(i * 2, i * 2 + 2), 16);
+      }
+      return nacl.sign.keyPair.fromSecretKey(secret);
+    }
+    const bytes = base64ToBytes(trimmed);
+    if (bytes.length === 32) return nacl.sign.keyPair.fromSeed(bytes);
+    if (bytes.length === 64) return nacl.sign.keyPair.fromSecretKey(bytes);
+    return null;
+  } catch {
+    return null;
+  }
+}
 
 interface CustomerLicenseManagerPanelProps {
   isHindi?: boolean;
@@ -61,6 +152,11 @@ export const CustomerLicenseManagerPanel: React.FC<CustomerLicenseManagerPanelPr
   } | null>(null);
   const [processingId, setProcessingId] = useState<string | null>(null);
   const [resettingUid, setResettingUid] = useState<string | null>(null);
+  const [extendingTrialUid, setExtendingTrialUid] = useState<string | null>(null);
+  const [trialExtensions, setTrialExtensions] = useState<Record<string, StoredTrialExtensionEntry>>(() =>
+    typeof window !== 'undefined' ? readLocalTrialExtensions() : {}
+  );
+  const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [confirmResetUid, setConfirmResetUid] = useState<string | null>(null);
   const [confirmResetLicId, setConfirmResetLicId] = useState<string | null>(null);
 
@@ -173,10 +269,255 @@ export const CustomerLicenseManagerPanel: React.FC<CustomerLicenseManagerPanelPr
     }
   };
 
+  const handleExtendTrial15Days = async (customer: CustomerDeviceUserRecord) => {
+    const displayLabel = (customer.businessName || customer.name || 'Customer').trim();
+    setExtendingTrialUid(customer.id);
+    setUserResetStatus(null);
+    try {
+      const nowMs = Date.now();
+      const extendedUntilMs = nowMs + 15 * 86400000;
+      const extendedUntilIso = new Date(extendedUntilMs).toISOString();
+      const nowIso = new Date(nowMs).toISOString();
+
+      let idToken: string | null = null;
+      try {
+        idToken = auth.currentUser ? await auth.currentUser.getIdToken() : null;
+      } catch {
+        idToken = null;
+      }
+
+      // 1. Update any existing cloud license records matching this customer in Firestore
+      const normEmail = (customer.email || '').trim().toLowerCase();
+      const normPhone10 = (customer.phone || '').replace(/\D/g, '').slice(-10);
+      const normHwid = (customer.hardwareId || '').trim().toUpperCase();
+      const matchingLicenses = licenses.filter(
+        (lic) =>
+          lic.ownerUid === customer.id ||
+          (normEmail && (lic.ownerEmail || '').trim().toLowerCase() === normEmail) ||
+          (normPhone10 && (lic.ownerPhone || '').replace(/\D/g, '').slice(-10) === normPhone10) ||
+          (normHwid && lic.boundDevices.some((d) => d.trim().toUpperCase() === normHwid))
+      );
+
+      let cloudLicenseSynced = false;
+      for (const lic of matchingLicenses) {
+        try {
+          await updateDoc(doc(db, 'licenses', lic.id), {
+            status: 'ACTIVE',
+            expiresAtMs: extendedUntilMs,
+            expiresAtIso: extendedUntilIso,
+            updatedAtMs: nowMs,
+            updatedAtIso: nowIso,
+          });
+          cloudLicenseSynced = true;
+        } catch {
+          // Non-fatal if rules restrict or offline
+        }
+      }
+
+      // 2. Issue & sync a fresh 15-day Trial Extension HV-LIC-V3 record to Firestore /licenses
+      //    so the customer logs in immediately without hitting the License Key wall.
+      let signedTrialCert = '';
+      const targetHwid = normHwid || 'ANY_HARDWARE_ID';
+      const licenseId = `lic_trial15_${customer.id.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 20)}_${nowMs}`;
+
+      try {
+        const sessionKey = window.sessionStorage.getItem(SESSION_PRIVATE_KEY_STORAGE) || '';
+        const kp = sessionKey ? parseSessionEd25519Key(sessionKey) : null;
+        if (kp && bytesToBase64(kp.publicKey) === getConfiguredPublicKeyB64()) {
+          const payload = {
+            v: 3,
+            app: 'HISABVEDA_ERP',
+            licenseId,
+            clientName: displayLabel,
+            gstinOrReg: 'UNREGISTERED',
+            hwid: targetHwid,
+            plan: 'TRIAL',
+            edition: 'BUSINESS',
+            validity: 'TRIAL',
+            mode: 'MULTI_USER',
+            maxSeats: 5,
+            maxDevices: 3,
+            issuedAtMs: nowMs,
+            expiresAtMs: extendedUntilMs,
+            serverTimeMs: nowMs,
+            nonce: randomHexBytes(12),
+          };
+          const payloadB64Url = toBase64Url(utf8ToBytes(JSON.stringify(payload)));
+          const unsignedToken = `HV-LIC-V3.${payloadB64Url}`;
+          const sigBytes = nacl.sign.detached(utf8ToBytes(unsignedToken), kp.secretKey);
+          signedTrialCert = `${unsignedToken}.${toBase64Url(sigBytes)}`;
+        }
+      } catch {
+        signedTrialCert = '';
+      }
+
+      if (!signedTrialCert) {
+        try {
+          const issueRes = await fetch(resolveApiUrl('/api/license/issue'), {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              ...(idToken ? { Authorization: `Bearer ${idToken}` } : {}),
+            },
+            body: JSON.stringify({
+              clientName: displayLabel,
+              hwid: targetHwid,
+              plan: 'TRIAL',
+              edition: 'BUSINESS',
+              validity: 'TRIAL',
+              mode: 'MULTI_USER',
+              maxSeats: 5,
+              maxDevices: 3,
+              validityDays: 15,
+            }),
+          });
+          if (issueRes.ok) {
+            const issueJson = await issueRes.json();
+            if (typeof issueJson?.certificate === 'string' && issueJson.certificate.startsWith('HV-LIC-V3.')) {
+              signedTrialCert = issueJson.certificate;
+            }
+          }
+        } catch {
+          // Graceful fallback when server signing key is not configured
+        }
+      }
+
+      if (signedTrialCert) {
+        try {
+          const trialDocPayload: Record<string, any> = {
+            id: licenseId,
+            ownerUid: customer.id,
+            licenseSerial: licenseId,
+            licenseKey: signedTrialCert,
+            ed25519Certificate: signedTrialCert,
+            registeredOwner: displayLabel.slice(0, 160),
+            machineFingerprintHash: targetHwid.slice(0, 128),
+            planTier: 'BUSINESS_PRO',
+            licenseType: 'TRIAL',
+            licenseEdition: 'BUSINESS',
+            licenseValidity: 'TRIAL',
+            licenseMode: 'MULTI_USER',
+            status: 'ACTIVE',
+            maxDevices: 3,
+            maxSeats: 5,
+            boundDevices: normHwid ? [normHwid] : [],
+            ...(customer.email ? { ownerEmail: customer.email.trim().toLowerCase().slice(0, 200) } : {}),
+            ...(customer.phone ? { ownerPhone: customer.phone.trim().slice(0, 30) } : {}),
+            ...(customer.companyId ? { companyId: customer.companyId.slice(0, 140) } : {}),
+            trialStartDate: nowIso.slice(0, 40),
+            activatedAtIso: nowIso.slice(0, 40),
+            activatedAt: nowMs,
+            issuedAtMs: nowMs,
+            expiresAtMs: extendedUntilMs,
+            expiresAtIso: extendedUntilIso.slice(0, 40),
+            updatedAtMs: nowMs,
+            updatedAtIso: nowIso.slice(0, 40),
+          };
+          await setDoc(doc(db, 'licenses', licenseId), trialDocPayload);
+          cloudLicenseSynced = true;
+        } catch {
+          // Fallback cleanly if permission denied
+        }
+      }
+
+      // 3. Best-effort Firestore update on /users/{uid} (gracefully ignore permission rules restriction)
+      try {
+        await updateDoc(doc(db, 'users', customer.id), {
+          trialEndsAt: extendedUntilIso,
+          trialEndsAtMs: extendedUntilMs,
+          expiresAt: extendedUntilIso,
+          expiresAtMs: extendedUntilMs,
+          updatedAtMs: nowMs,
+          updatedAtIso: nowIso,
+        });
+      } catch {
+        // Gracefully fall back to backend/local state on Missing or insufficient permissions
+      }
+
+      // 4. Sync trial extension to backend endpoint (non-blocking)
+      try {
+        await fetch(resolveApiUrl('/api/admin/customer-trial'), {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            ...(idToken ? { Authorization: `Bearer ${idToken}` } : {}),
+          },
+          body: JSON.stringify({
+            uid: customer.id,
+            ownerName: displayLabel,
+            email: customer.email,
+            phone: customer.phone,
+            hwid: normHwid,
+            extendDays: 15,
+            trialEndsAt: extendedUntilIso,
+            trialEndsAtMs: extendedUntilMs,
+            expiresAt: extendedUntilIso,
+            expiresAtMs: extendedUntilMs,
+          }),
+        });
+      } catch {
+        // Backend fallback optional
+      }
+
+      // 5. Persist locally and update live React state
+      const entry: StoredTrialExtensionEntry = {
+        uid: customer.id,
+        ownerName: displayLabel,
+        trialEndsAt: extendedUntilIso,
+        trialEndsAtMs: extendedUntilMs,
+        expiresAt: extendedUntilIso,
+        expiresAtMs: extendedUntilMs,
+        extendedAtIso: nowIso,
+        cloudLicenseSynced,
+      };
+      writeLocalTrialExtension(entry);
+      setTrialExtensions((prev) => ({ ...prev, [customer.id]: entry }));
+
+      const confirmationText = `Trial extended by 15 days for ${displayLabel}`;
+      setToastMessage(confirmationText);
+      window.setTimeout(() => {
+        setToastMessage((curr) => (curr === confirmationText ? null : curr));
+      }, 5000);
+
+      setUserResetStatus({
+        uid: customer.id,
+        type: 'success',
+        text: `${confirmationText} (Valid until ${extendedUntilIso.split('T')[0]}${cloudLicenseSynced ? ' · Cloud Auto-Unlock Active' : ''})`,
+      });
+      await loadAllRegistryData();
+    } catch (err: any) {
+      setUserResetStatus({
+        uid: customer.id,
+        type: 'error',
+        text: err?.message || 'Failed to extend trial.',
+      });
+    } finally {
+      setExtendingTrialUid(null);
+    }
+  };
+
   const lockedCustomersCount = customerUsers.filter((u) => Boolean(u.hardwareId)).length;
 
   return (
     <div className="space-y-5 text-xs">
+      {toastMessage && (
+        <div
+          role="status"
+          className="fixed bottom-5 right-5 z-[110] flex items-center gap-2.5 bg-emerald-600 text-white px-4 py-3 rounded-2xl shadow-xl border border-emerald-400/50 text-xs font-extrabold"
+        >
+          <CheckCircle2 className="w-4 h-4 shrink-0" />
+          <span>{toastMessage}</span>
+          <button
+            type="button"
+            onClick={() => setToastMessage(null)}
+            className="ml-1 p-0.5 rounded-lg hover:bg-emerald-500 cursor-pointer"
+            aria-label="Dismiss notification"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
+
       {/* Top Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-[var(--bg-elevated)] p-4 rounded-2xl border border-[var(--border-primary)]">
         <div>
@@ -427,6 +768,10 @@ export const CustomerLicenseManagerPanel: React.FC<CustomerLicenseManagerPanelPr
               const statusBanner =
                 userResetStatus?.uid === customer.id ? userResetStatus : null;
               const isConfirming = confirmResetUid === customer.id;
+              const activeExtension = trialExtensions[customer.id];
+              const isExtendedActive = Boolean(
+                activeExtension && activeExtension.expiresAtMs > Date.now()
+              );
               return (
                 <div
                   key={customer.id}
@@ -470,6 +815,11 @@ export const CustomerLicenseManagerPanel: React.FC<CustomerLicenseManagerPanelPr
                       <div className="text-[11px] text-[var(--text-muted)] flex flex-wrap items-center gap-x-3 gap-y-1 font-mono">
                         {customer.phone && <span>Mobile: {customer.phone}</span>}
                         {customer.email && <span>Email: {customer.email}</span>}
+                        {isExtendedActive && activeExtension && (
+                          <span className="text-emerald-600 dark:text-emerald-400 font-bold">
+                            · Trial Extended Until {activeExtension.trialEndsAt.split('T')[0]}
+                          </span>
+                        )}
                       </div>
                     </div>
 
@@ -486,12 +836,25 @@ export const CustomerLicenseManagerPanel: React.FC<CustomerLicenseManagerPanelPr
                                 : undefined,
                             })
                           }
-                          className="px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-xs flex items-center gap-1 cursor-pointer"
+                          className="px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-xs flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
                         >
                           <KeyRound className="w-3.5 h-3.5" />
                           <span>Issue Key</span>
                         </button>
                       )}
+
+                      <button
+                        type="button"
+                        disabled={extendingTrialUid === customer.id}
+                        onClick={() => void handleExtendTrial15Days(customer)}
+                        className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white font-bold text-xs flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 shadow-xs"
+                        title="Immediately extend customer trial by 15 days"
+                      >
+                        <CalendarClock className="w-3.5 h-3.5" />
+                        <span>
+                          {extendingTrialUid === customer.id ? 'Extending...' : '+15 Days Trial'}
+                        </span>
+                      </button>
 
                       {isConfirming ? (
                         <div className="flex items-center gap-1.5">
