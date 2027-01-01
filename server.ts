@@ -616,9 +616,40 @@ interface OtpChallenge {
   deviceType: 'Mobile' | 'Desktop';
   machineId: string;
   expiresAtMs: number;
+  failedAttempts: number;
 }
 
+const OTP_RATE_LIMIT_WINDOW_MS = 15 * 60 * 1000;
+const OTP_RATE_LIMIT_MAX_SENDS = 5;
+const OTP_MAX_VERIFY_ATTEMPTS = 3;
+
 const otpChallenges = new Map<string, OtpChallenge>();
+const otpSendRateLimits = new Map<string, number[]>();
+
+function consumeOtpSendQuota(keys: string[], nowMs = Date.now()): boolean {
+  const cutoff = nowMs - OTP_RATE_LIMIT_WINDOW_MS;
+  for (const key of keys) {
+    const recent = (otpSendRateLimits.get(key) || []).filter((ts) => ts > cutoff);
+    if (recent.length >= OTP_RATE_LIMIT_MAX_SENDS) {
+      otpSendRateLimits.set(key, recent);
+      return false;
+    }
+    otpSendRateLimits.set(key, recent);
+  }
+  for (const key of keys) {
+    const recent = (otpSendRateLimits.get(key) || []).filter((ts) => ts > cutoff);
+    recent.push(nowMs);
+    otpSendRateLimits.set(key, recent);
+  }
+  if (otpSendRateLimits.size > 5000) {
+    for (const [k, list] of otpSendRateLimits.entries()) {
+      const active = list.filter((ts) => ts > cutoff);
+      if (active.length === 0) otpSendRateLimits.delete(k);
+      else otpSendRateLimits.set(k, active);
+    }
+  }
+  return true;
+}
 
 function normalizeIndianMobile(raw: unknown): string {
   let digits = String(raw || '').replace(/\D+/g, '');
@@ -678,13 +709,30 @@ function buildApp() {
     .map((s) => s.trim())
     .filter(Boolean);
 
+  const allowedOrigins = new Set(
+    [
+      ...configuredOrigins,
+      'https://hisabveda.com',
+      'https://www.hisabveda.com',
+      'app://hisabveda',
+      ...(process.env.APP_URL ? [String(process.env.APP_URL).trim()] : []),
+      ...(!IS_PRODUCTION ? ['http://localhost:3000'] : []),
+    ]
+      .map((o) => o.replace(/\/+$/, '').toLowerCase())
+      .filter(Boolean)
+  );
+
   app.use(
     cors({
       origin(origin, callback) {
-        if (!origin || configuredOrigins.length === 0 || configuredOrigins.includes(origin)) {
+        if (!origin) {
           return callback(null, true);
         }
-        return callback(null, true);
+        const normalizedOrigin = origin.trim().replace(/\/+$/, '').toLowerCase();
+        if (allowedOrigins.has(normalizedOrigin)) {
+          return callback(null, true);
+        }
+        return callback(new Error('Not allowed by CORS'));
       },
       credentials: true,
     })
@@ -2082,6 +2130,15 @@ function buildApp() {
       return res.status(400).json({ success: false, provider: 'DEMO_OTP', error: 'Invalid name, business name, or 10-digit Indian mobile number.' });
     }
 
+    const clientIp = String(req.ip || req.socket?.remoteAddress || 'unknown').trim();
+    if (!consumeOtpSendQuota([`ip:${clientIp}`, `phone:${phone}`])) {
+      return res.status(429).json({
+        success: false,
+        provider: 'DEMO_OTP',
+        error: 'Too many OTP requests. Please wait 15 minutes before trying again.',
+      });
+    }
+
     const otp = String(crypto.randomInt(100000, 999999));
     otpChallenges.set(phone, {
       phone,
@@ -2091,6 +2148,7 @@ function buildApp() {
       deviceType,
       machineId,
       expiresAtMs: Date.now() + 5 * 60_000,
+      failedAttempts: 0,
     });
 
     const msg91Key = String(process.env.MSG91_AUTH_KEY || '').trim();
@@ -2144,6 +2202,26 @@ function buildApp() {
       }
     }
 
+    const callerToken = IS_PRODUCTION ? await verifyBearerToken(req) : null;
+    const callerEmail = String(callerToken?.email || '').trim().toLowerCase();
+    const isCallerSuperAdmin = Boolean(
+      callerToken &&
+        callerToken.email_verified === true &&
+        callerEmail === 'shailendrabanwar@gmail.com'
+    );
+    const allowDemoOtp = !IS_PRODUCTION || isCallerSuperAdmin;
+
+    if (!allowDemoOtp) {
+      otpChallenges.delete(phone);
+      return res.status(503).json({
+        success: false,
+        provider: 'DEMO_OTP',
+        demoMode: false,
+        maskedPhone: `+91 ******${phone.slice(-4)}`,
+        error: 'SMS OTP delivery is currently unavailable. Please continue with Google Sign-In or try again later.',
+      });
+    }
+
     return res.json({
       success: true,
       provider: 'DEMO_OTP',
@@ -2182,10 +2260,28 @@ function buildApp() {
     } else {
       const challenge = otpChallenges.get(phone);
       if (!challenge || Date.now() > challenge.expiresAtMs) {
+        if (challenge) otpChallenges.delete(phone);
         return res.status(400).json({ success: false, error: 'OTP expired or not requested. Please resend OTP.' });
       }
-      if (challenge.otp !== otp) {
-        return res.status(400).json({ success: false, error: 'Incorrect 6-digit OTP entered.' });
+      const expectedBuf = Buffer.from(challenge.otp, 'utf8');
+      const providedBuf = Buffer.from(otp, 'utf8');
+      const isMatch =
+        expectedBuf.length === providedBuf.length &&
+        crypto.timingSafeEqual(expectedBuf, providedBuf);
+      if (!isMatch) {
+        challenge.failedAttempts = (challenge.failedAttempts || 0) + 1;
+        if (challenge.failedAttempts >= OTP_MAX_VERIFY_ATTEMPTS) {
+          otpChallenges.delete(phone);
+          return res.status(429).json({
+            success: false,
+            error: 'Too many failed attempts. OTP has been invalidated. Please request a new OTP.',
+          });
+        }
+        otpChallenges.set(phone, challenge);
+        return res.status(400).json({
+          success: false,
+          error: `Incorrect 6-digit OTP entered. ${OTP_MAX_VERIFY_ATTEMPTS - challenge.failedAttempts} attempt(s) remaining.`,
+        });
       }
       otpChallenges.delete(phone);
     }
@@ -2251,13 +2347,14 @@ function buildApp() {
 
   // 10. New User Signup Alert
   app.post('/api/auth/signup-alert', async (req: Request, res: Response) => {
-    const payload = req.body || {};
-    const webhookUrl = String(process.env.SIGNUP_ALERT_WEBHOOK_URL || payload.webhookUrl || '').trim();
+    const rawBody = req.body && typeof req.body === 'object' ? { ...req.body } : {};
+    delete rawBody.webhookUrl;
+    const webhookUrl = String(process.env.SIGNUP_ALERT_WEBHOOK_URL || '').trim();
     if (webhookUrl && /^https:\/\//i.test(webhookUrl)) {
       void fetch(webhookUrl, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ event: 'USER_SIGNUP_ALERT', ...payload }),
+        body: JSON.stringify({ event: 'USER_SIGNUP_ALERT', ...rawBody }),
       }).catch(() => {});
     }
     return res.json({ success: true });
@@ -2351,8 +2448,15 @@ function buildApp() {
     res.status(404).json({ error: 'API endpoint not found.' });
   });
 
-  // JSON error handler for oversized or malformed request bodies
+  // JSON error handler for CORS rejections, oversized, or malformed request bodies
   app.use((err: any, _req: Request, res: Response, next: NextFunction) => {
+    if (err && err.message === 'Not allowed by CORS') {
+      return res.status(403).json({
+        success: false,
+        errorCode: 'CORS_FORBIDDEN',
+        error: 'Not allowed by CORS',
+      });
+    }
     if (err && (err.type === 'entity.too.large' || err.status === 413)) {
       return res.status(413).json({
         success: false,

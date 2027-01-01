@@ -2,11 +2,6 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
-    // Global Safety Net (Default Deny)
-    match /{document=**} {
-      allow read, write: if false;
-    }
-
     // Global Helpers
     function isValidId(id) {
       return id is string && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
@@ -39,7 +34,7 @@ service cloud.firestore {
       return isSignedIn() && (
         (request.auth.token.email_verified == true &&
          request.auth.token.email is string &&
-         request.auth.token.email.lower() in ['shailendrabanwar@gmail.com', 'shailendrabanwar@gmail.com']) ||
+         request.auth.token.email.lower() == 'shailendrabanwar@gmail.com') ||
         (request.auth.token.firebase.sign_in_provider == 'phone' &&
          request.auth.token.phone_number is string &&
          request.auth.token.phone_number in ['+917489655303', '+918109955303', '7489655303', '8109955303'])
@@ -1568,6 +1563,16 @@ service cloud.firestore {
           && isCompanyReader(companyId)
           && hasCompanyRoleIn(companyId, ['ADMIN', 'MANAGER', 'ACCOUNTANT']);
       }
+    }
+
+    // Encrypted Super Admin License Vault (strictly Super Admin only)
+    match /admin_vault/{docId} {
+      allow read, write: if isSuperAdminEmail();
+    }
+
+    // Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
     }
   }
 }

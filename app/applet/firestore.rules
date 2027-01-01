@@ -8,10 +8,10 @@ service cloud.firestore {
     }
     
     function isSuperAdmin() {
-      return isAuthenticated() && 
-        (request.auth.token.email == 'shailendrabanwar@gmail.com' ||
-         (request.auth.token.firebase != null && request.auth.token.firebase.identities != null &&
-          (request.auth.token.firebase.identities['email'] != null && request.auth.token.firebase.identities['email'][0] == 'shailendrabanwar@gmail.com')));
+      return isAuthenticated() &&
+        request.auth.token.email_verified == true &&
+        request.auth.token.email is string &&
+        request.auth.token.email.lower() == 'shailendrabanwar@gmail.com';
     }
 
     function isOwner(userId) {
