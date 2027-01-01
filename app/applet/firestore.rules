@@ -2,27 +2,60 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
-    // Helper functions
+    // Global Helpers
+    function isValidId(id) {
+      return id is string && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidCompanyId(id) {
+      return id is string && id.size() <= 140 && id.matches('^cmp_[a-zA-Z0-9_\\-]+$');
+    }
+
     function isAuthenticated() {
       return request.auth != null;
     }
-    
+
     function isSuperAdmin() {
-      return isAuthenticated() &&
-        request.auth.token.email_verified == true &&
-        request.auth.token.email is string &&
-        request.auth.token.email.lower() == 'shailendrabanwar@gmail.com';
+      return isAuthenticated() && (
+        (request.auth.token.email_verified == true &&
+         request.auth.token.email is string &&
+         request.auth.token.email.lower() in ['shailendrabanwar@gmail.com']) ||
+        (request.auth.token.firebase.sign_in_provider == 'phone' &&
+         request.auth.token.phone_number is string &&
+         request.auth.token.phone_number in ['+917489655303', '+918109955303', '7489655303', '8109955303'])
+      );
     }
 
     function isOwner(userId) {
       return isAuthenticated() && request.auth.uid == userId;
     }
 
+    function isCompanyMember(companyId) {
+      return isAuthenticated() && (
+        companyId == ('cmp_' + request.auth.uid) ||
+        exists(/databases/$(database)/documents/companies/$(companyId)/members/$(request.auth.uid)) ||
+        isSuperAdmin()
+      );
+    }
+
+    function isLicenseOwner(data) {
+      return isAuthenticated() && (
+        data.ownerUid == request.auth.uid ||
+        (request.auth.token.email_verified == true &&
+         request.auth.token.email is string &&
+         ('ownerEmail' in data) &&
+         data.ownerEmail is string &&
+         data.ownerEmail.lower() == request.auth.token.email.lower()) ||
+        isSuperAdmin()
+      );
+    }
+
     // 1. Encrypted Super Admin License Signing Vault (Super Admin ONLY)
     match /admin_vault/{docId} {
-      allow get: if docId == 'license_key' && isSuperAdmin();
+      allow get: if isValidId(docId) && docId == 'license_key' && isSuperAdmin();
       allow list: if false;
-      allow create, update: if docId == 'license_key'
+      allow create, update: if isValidId(docId)
+        && docId == 'license_key'
         && isSuperAdmin()
         && request.resource.data.keys().hasAll(['ciphertext', 'salt', 'iv', 'updatedAtIso', 'adminEmail'])
         && request.resource.data.keys().hasOnly(['ciphertext', 'salt', 'iv', 'updatedAtIso', 'adminEmail', 'alg', 'iterations'])
@@ -40,70 +73,118 @@ service cloud.firestore {
       allow delete: if false;
     }
 
-    // 2. Users Collection
+    // 2. Users Collection (Owner or Super Admin ONLY)
     match /users/{userId} {
-      allow read, write: if isAuthenticated() && (isOwner(userId) || isSuperAdmin());
+      allow get: if isValidId(userId) && (isOwner(userId) || isSuperAdmin());
       allow list: if isSuperAdmin();
+      allow create, update: if isValidId(userId) && (isOwner(userId) || isSuperAdmin());
+      allow delete: if false;
     }
 
-    // 3. Licenses Collection
+    // 3. Licenses Collection (Owning uid/ownerUid or Super Admin ONLY)
     match /licenses/{licenseId} {
-      allow read, write: if isAuthenticated() && 
-        (resource == null || resource.data.ownerUid == request.auth.uid || request.auth.token.email == 'shailendrabanwar@gmail.com' || isSuperAdmin());
-      allow create: if isAuthenticated();
-      allow list: if isAuthenticated();
+      allow get: if isValidId(licenseId) && isLicenseOwner(resource.data);
+      allow list: if isLicenseOwner(resource.data);
+      allow create: if isValidId(licenseId)
+        && isAuthenticated()
+        && (request.resource.data.ownerUid == request.auth.uid || isSuperAdmin());
+      allow update: if isValidId(licenseId) && (isSuperAdmin() || isLicenseOwner(resource.data));
+      allow delete: if false;
     }
 
-    // 4. Companies & Subcollections (members, dataShards)
+    // 4. Companies & Subcollections (Strict Multi-Tenant Isolation)
     match /companies/{companyId} {
-      allow read, write, create, update: if isAuthenticated();
-      
+      allow get: if isValidCompanyId(companyId) && isCompanyMember(companyId);
+      allow list: if false;
+      allow create: if isValidCompanyId(companyId) && (companyId == ('cmp_' + request.auth.uid) || isSuperAdmin());
+      allow update: if isValidCompanyId(companyId) && isCompanyMember(companyId);
+      allow delete: if false;
+
       match /members/{memberId} {
-        allow read, write, create, update: if isAuthenticated();
+        allow get: if isValidCompanyId(companyId) && isValidId(memberId) && (isOwner(memberId) || isCompanyMember(companyId));
+        allow list: if false;
+        allow create, update, delete: if isValidCompanyId(companyId) && isValidId(memberId) && isCompanyMember(companyId);
       }
-      
+
       match /dataShards/{shardId} {
-        allow read, write, create, update: if isAuthenticated();
+        allow get: if isValidCompanyId(companyId) && isValidId(shardId) && isCompanyMember(companyId);
+        allow list: if isValidCompanyId(companyId) && isCompanyMember(companyId);
+        allow create, update, delete: if isValidCompanyId(companyId) && isValidId(shardId) && isCompanyMember(companyId);
+      }
+
+      match /companyStores/{subCompanyId} {
+        allow get: if isValidCompanyId(companyId) && isValidId(subCompanyId) && isCompanyMember(companyId);
+        allow list: if isValidCompanyId(companyId) && isCompanyMember(companyId);
+        allow create, update, delete: if isValidCompanyId(companyId) && isValidId(subCompanyId) && isCompanyMember(companyId);
+
+        match /dataShards/{shardId} {
+          allow get: if isValidCompanyId(companyId) && isValidId(subCompanyId) && isValidId(shardId) && isCompanyMember(companyId);
+          allow list: if isValidCompanyId(companyId) && isValidId(subCompanyId) && isCompanyMember(companyId);
+          allow create, update, delete: if isValidCompanyId(companyId) && isValidId(subCompanyId) && isValidId(shardId) && isCompanyMember(companyId);
+        }
       }
     }
 
-    // 5. Device Transfer Requests
+    // 5. Device Transfer Requests (Owning ownerUid or Super Admin ONLY)
     match /deviceTransferRequests/{requestId} {
-      allow read, write, create, update: if isAuthenticated();
+      allow get: if isValidId(requestId) && isAuthenticated() && (resource.data.ownerUid == request.auth.uid || isSuperAdmin());
+      allow list: if isAuthenticated() && (resource.data.ownerUid == request.auth.uid || isSuperAdmin());
+      allow create: if isValidId(requestId) && isAuthenticated() && (request.resource.data.ownerUid == request.auth.uid || isSuperAdmin());
+      allow update: if isValidId(requestId) && isSuperAdmin();
+      allow delete: if false;
     }
 
-    // 6. Orders
+    // 6. Orders (Owning ownerUid or Super Admin ONLY)
     match /orders/{orderId} {
-      allow read, write, create, update: if isAuthenticated();
+      allow get: if isValidId(orderId) && isAuthenticated() && (resource.data.ownerUid == request.auth.uid || isSuperAdmin());
+      allow list: if isAuthenticated() && (resource.data.ownerUid == request.auth.uid || isSuperAdmin());
+      allow create: if isValidId(orderId) && isAuthenticated() && (request.resource.data.ownerUid == request.auth.uid || isSuperAdmin());
+      allow update: if isValidId(orderId) && isSuperAdmin();
+      allow delete: if false;
     }
 
-    // 7. Support Tickets
+    // 7. Support Tickets (Owning ownerUid or Super Admin ONLY)
     match /supportTickets/{ticketId} {
-      allow read, write, create, update: if isAuthenticated();
+      allow get: if isValidId(ticketId) && isAuthenticated() && (resource.data.ownerUid == request.auth.uid || isSuperAdmin());
+      allow list: if isAuthenticated() && (resource.data.ownerUid == request.auth.uid || isSuperAdmin());
+      allow create: if isValidId(ticketId) && isAuthenticated() && (request.resource.data.ownerUid == request.auth.uid || isSuperAdmin());
+      allow update: if isValidId(ticketId) && isAuthenticated() && (isSuperAdmin() || resource.data.ownerUid == request.auth.uid);
+      allow delete: if false;
     }
 
     // 8. Site Settings
     match /siteSettings/{settingId} {
-      allow read: if true;
-      allow write: if isSuperAdmin();
+      allow get: if isValidId(settingId) && (settingId == 'checkoutPayment' || settingId == 'taxRulesConfig');
+      allow list: if false;
+      allow create, update: if isValidId(settingId) && (settingId == 'checkoutPayment' || settingId == 'taxRulesConfig') && isSuperAdmin();
+      allow delete: if false;
     }
 
-    // 9. Admin Notifications
+    // 9. Admin Notifications (Super Admin read/manage)
     match /admin_notifications/{notifId} {
-      allow read, write, create, update: if isAuthenticated();
+      allow read, update, delete: if isSuperAdmin();
+      allow create: if isAuthenticated();
     }
 
-    // 10. Verified Leads & Website Leads
+    // 10. Verified Leads & Website Leads (Public create, Super Admin read/update/delete ONLY)
     match /verifiedLeads/{leadId} {
-      allow read, write, create: if true;
+      allow read, update, delete: if isSuperAdmin();
+      allow create: if isValidId(leadId);
     }
     match /website_leads/{leadId} {
-      allow read, write, create: if true;
+      allow read, update, delete: if isSuperAdmin();
+      allow create: if isValidId(leadId);
     }
 
     // 11. Test Connection
-    match /test/{docId} {
-      allow read, write: if true;
+    match /test/connection {
+      allow get: if isAuthenticated();
+      allow list, write: if false;
+    }
+
+    // Default deny catch-all
+    match /{document=**} {
+      allow read, write: if false;
     }
   }
 }

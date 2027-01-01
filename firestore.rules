@@ -41,6 +41,10 @@ service cloud.firestore {
       );
     }
 
+    function isSuperAdmin() {
+      return isSuperAdminEmail();
+    }
+
     function isOwner(userId) {
       return isSignedIn() && request.auth.uid == userId;
     }
@@ -57,8 +61,12 @@ service cloud.firestore {
       return get(/databases/$(database)/documents/companies/$(companyId)/members/$(request.auth.uid)).data.role;
     }
 
+    function isCompanyMember(companyId) {
+      return isSignedIn() && (isTenantOwner(companyId) || hasMemberDoc(companyId) || isSuperAdmin());
+    }
+
     function isCompanyReader(companyId) {
-      return isSignedIn() && (isTenantOwner(companyId) || hasMemberDoc(companyId));
+      return isCompanyMember(companyId);
     }
 
     function hasCompanyRoleIn(companyId, allowedRoles) {
@@ -739,11 +747,11 @@ service cloud.firestore {
 
     // Encrypted Super Admin License Signing Vault (Super Admin ONLY)
     match /admin_vault/{docId} {
-      allow get: if isValidId(docId) && docId == 'license_key' && isSuperAdminEmail();
+      allow get: if isValidId(docId) && docId == 'license_key' && isSuperAdmin();
       allow list: if false;
       allow create, update: if isValidId(docId)
         && docId == 'license_key'
-        && isSuperAdminEmail()
+        && isSuperAdmin()
         && incoming().keys().hasAll(['ciphertext', 'salt', 'iv', 'updatedAtIso', 'adminEmail'])
         && incoming().keys().hasOnly(['ciphertext', 'salt', 'iv', 'updatedAtIso', 'adminEmail', 'alg', 'iterations'])
         && incoming().ciphertext is string
@@ -1030,30 +1038,24 @@ service cloud.firestore {
       allow delete: if false;
     }
 
-    // Mobile OTP Verified Leads (Strictly scoped to record owner or Super Admin)
+    // Mobile OTP Verified Leads (Public validated create, Super Admin read/delete only)
     match /verifiedLeads/{leadId} {
-      allow get: if isValidId(leadId)
-        && isSignedIn()
-        && (existing().ownerUid == request.auth.uid || isSuperAdminEmail());
-      allow list: if isSignedIn()
-        && (resource.data.ownerUid == request.auth.uid || isSuperAdminEmail());
+      allow get: if isValidId(leadId) && isSuperAdmin();
+      allow list: if isSuperAdmin();
       allow create: if isValidId(leadId)
-        && (isVerifiedSignedIn() || (isSignedIn() && request.auth.token.firebase.sign_in_provider == 'phone'))
-        && isValidVerifiedLead(incoming(), leadId)
-        && incoming().ownerUid == request.auth.uid;
+        && isValidVerifiedLead(incoming(), leadId);
       allow update: if false;
-      allow delete: if isValidId(leadId) && isSuperAdminEmail();
+      allow delete: if isValidId(leadId) && isSuperAdmin();
     }
 
-    // Website Leads & EXE Downloads (Public create for downloads/OTP, Super Admin read/delete)
+    // Website Leads & EXE Downloads (Public validated create for downloads/OTP, Super Admin read/delete only)
     match /website_leads/{leadId} {
-      allow get: if isValidId(leadId) && isSuperAdminEmail();
-      allow list: if isSuperAdminEmail();
+      allow get: if isValidId(leadId) && isSuperAdmin();
+      allow list: if isSuperAdmin();
       allow create: if isValidId(leadId)
-        && isSignedIn()
         && isValidWebsiteLead(incoming(), leadId);
       allow update: if false;
-      allow delete: if isValidId(leadId) && isSuperAdminEmail();
+      allow delete: if isValidId(leadId) && isSuperAdmin();
     }
 
     // CA / Auditor Identity Verification Access Logs (Strictly validated public create for unauthenticated auditors, Super Admin read/delete)

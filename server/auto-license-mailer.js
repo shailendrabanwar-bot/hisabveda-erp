@@ -287,7 +287,7 @@ function applyCorsHeaders(req, res) {
     res.setHeader('Vary', 'Origin');
   }
   res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, x-license-secret');
 }
 
 function readJsonBody(req) {
@@ -332,6 +332,18 @@ export async function handleLicenseRequest(req, res) {
 
   if (req.method !== 'POST') {
     return sendJson(res, 405, { error: 'Method Not Allowed. Use POST.' });
+  }
+
+  const expectedSecret = String(process.env.LICENSE_API_SECRET || '').trim();
+  const providedSecret = String(req.headers['x-license-secret'] || '').trim();
+  const secretValid = Boolean(
+    expectedSecret &&
+    providedSecret &&
+    expectedSecret.length === providedSecret.length &&
+    crypto.timingSafeEqual(Buffer.from(expectedSecret, 'utf8'), Buffer.from(providedSecret, 'utf8'))
+  );
+  if (!secretValid) {
+    return sendJson(res, 403, { error: 'Unauthorized license issuance request.' });
   }
 
   const clientIp = String(req.headers['x-forwarded-for'] || req.socket?.remoteAddress || 'unknown')
