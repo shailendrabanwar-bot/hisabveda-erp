@@ -1993,7 +1993,7 @@ export function computeGstr9Summary(
       itcAsPer2BOr2A,
       itcAsPerTable6B: itcAsPer3bTotal,
       previousFyItcClaimedNextFy,
-      ineligibleItcSec16_4: difference8D > 0 ? difference8D : 0,
+      ineligibleItcSec16_4: difference8D < 0 ? Math.abs(difference8D) : 0,
       difference8D,
     },
     table9: {

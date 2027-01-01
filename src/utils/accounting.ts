@@ -302,6 +302,43 @@ export function isNonAccountingInvoice(
   return inv.invoiceType === 'DELIVERY_CHALLAN';
 }
 
+export function isExactPartyMatch(
+  party: { id: string; name?: string },
+  docPartyId?: string,
+  docPartyName?: string
+): boolean {
+  const cleanDocId = (docPartyId || '').trim();
+  if (cleanDocId) {
+    return cleanDocId === party.id;
+  }
+  const targetName = (party.name || '').trim().toLowerCase();
+  const candidateName = (docPartyName || '').trim().toLowerCase();
+  return Boolean(targetName && candidateName && candidateName === targetName);
+}
+
+function resolveNetTaxableAmount(doc: {
+  subtotal?: number;
+  totalDiscount?: number;
+  cgstAmount?: number;
+  sgstAmount?: number;
+  igstAmount?: number;
+  cessAmount?: number;
+  roundOff?: number;
+  grandTotal?: number;
+}): number {
+  const sub = doc.subtotal || 0;
+  const disc = doc.totalDiscount || 0;
+  if (disc > 0) {
+    const tax = (doc.cgstAmount || 0) + (doc.sgstAmount || 0) + (doc.igstAmount || 0) + (doc.cessAmount || 0);
+    const ro = doc.roundOff || 0;
+    const grand = doc.grandTotal || 0;
+    if (Math.abs((sub + tax + ro) - grand) < 0.05) {
+      return sub;
+    }
+  }
+  return sub - disc;
+}
+
 export function calculateAccountBalances(data: AppData): Map<string, AccountBalance> {
   const map = new Map<string, AccountBalance>();
 
@@ -432,7 +469,7 @@ export function calculateAccountBalances(data: AppData): Map<string, AccountBala
     const salesAcc =
       map.get(salesTargetId) ||
       getOrCreate(salesTargetId, 'Sales Account - Goods', 'REVENUE', 'Direct Revenue', '4010', 'CR');
-    const netSales = (inv.subtotal || 0) - (inv.totalDiscount || 0);
+    const netSales = resolveNetTaxableAmount(inv);
     salesAcc.credit += netSales;
     invCr += netSales;
 
@@ -508,7 +545,7 @@ export function calculateAccountBalances(data: AppData): Map<string, AccountBala
       const cogsAcc =
         map.get(purTargetId) ||
         getOrCreate(purTargetId, 'Cost of Goods Sold (Purchase)', 'EXPENSE', 'Direct Expenses', '5010', 'DR');
-      const netPur = (pur.subtotal || 0) - (pur.totalDiscount || 0);
+      const netPur = resolveNetTaxableAmount(pur);
       cogsAcc.debit += netPur;
       purDr += netPur;
 
@@ -612,7 +649,7 @@ export function calculateAccountBalances(data: AppData): Map<string, AccountBala
     for (const note of data.debitCreditNotes) {
       let noteDr = 0;
       let noteCr = 0;
-      const taxableVal = (note.subtotal || 0) - (note.totalDiscount || 0);
+      const taxableVal = resolveNetTaxableAmount(note);
 
       if (note.type === 'DEBIT_NOTE') {
         const creditorsAcc = getOrCreate('acc_creditors', 'Sundry Creditors (Payables)', 'LIABILITY', 'Current Liabilities', '2010', 'CR');
@@ -2664,7 +2701,7 @@ export function calculatePartyOutstanding(party: PartyMaster, data: AppData): Pa
   // 1. Sales Invoices (Exclude Cancelled & Delivery Challans)
   for (const inv of data.invoices || []) {
     if (isNonAccountingInvoice(inv)) continue;
-    if (inv.partyId === party.id || (inv.partyName && inv.partyName.toLowerCase() === party.name.toLowerCase())) {
+    if (isExactPartyMatch(party, inv.partyId, inv.partyName)) {
       const unpaid = inv.grandTotal - (inv.amountPaid || 0);
       net += unpaid;
       totalInvoiced += inv.grandTotal;
@@ -2676,7 +2713,7 @@ export function calculatePartyOutstanding(party: PartyMaster, data: AppData): Pa
   // 2. Purchase Invoices
   for (const pur of data.purchaseInvoices || []) {
     if (pur.status === 'CANCELLED') continue;
-    if (pur.partyId === party.id || (pur.partyName && pur.partyName.toLowerCase() === party.name.toLowerCase())) {
+    if (isExactPartyMatch(party, pur.partyId || (pur as any).vendorId, pur.partyName)) {
       const unpaid = pur.grandTotal - (pur.amountPaid || 0);
       net -= unpaid; // Payable reduces DR net
       totalInvoiced += pur.grandTotal;
@@ -2686,13 +2723,9 @@ export function calculatePartyOutstanding(party: PartyMaster, data: AppData): Pa
   }
 
   // 3. Payment & Receipt Vouchers
-  const normalizedPartyName = (party.name || '').trim().toLowerCase();
   for (const vch of data.vouchers || []) {
     if ((vch as any).isOptional || (vch as any).isCancelled) continue;
-    const matchesParty =
-      (vch.partyId && vch.partyId === party.id) ||
-      (vch.partyName && vch.partyName.trim().toLowerCase() === normalizedPartyName);
-    if (matchesParty) {
+    if (isExactPartyMatch(party, vch.partyId, vch.partyName)) {
       if (vch.type === 'RECEIPT') {
         net -= vch.totalAmount; // Receipt from customer reduces receivable
         totalPaid += vch.totalAmount;
@@ -2705,10 +2738,7 @@ export function calculatePartyOutstanding(party: PartyMaster, data: AppData): Pa
 
   // 4. Debit & Credit Notes
   for (const note of data.debitCreditNotes || []) {
-    const matchesParty =
-      (note.partyId && note.partyId === party.id) ||
-      (note.partyName && note.partyName.trim().toLowerCase() === normalizedPartyName);
-    if (matchesParty) {
+    if (isExactPartyMatch(party, note.partyId, note.partyName)) {
       if (note.type === 'CREDIT_NOTE') {
         net -= note.grandTotal;
       } else if (note.type === 'DEBIT_NOTE') {
@@ -2758,20 +2788,18 @@ export function calculateAllPartyOutstandings(data: AppData): Map<string, PartyO
   }
 
   const getMatchedPartyIds = (docPartyId?: string, docPartyName?: string, trimName = false): string[] => {
-    const ids: string[] = [];
-    if (docPartyId && stateById.has(docPartyId)) {
-      ids.push(docPartyId);
+    const cleanDocId = (docPartyId || '').trim();
+    if (cleanDocId) {
+      return stateById.has(cleanDocId) ? [cleanDocId] : [];
     }
     if (docPartyName) {
       const key = trimName ? docPartyName.trim().toLowerCase() : docPartyName.toLowerCase();
       const nameMatches = (trimName ? byNameTrimLower : byNameLower).get(key);
       if (nameMatches) {
-        for (const pid of nameMatches) {
-          if (pid !== docPartyId) ids.push(pid);
-        }
+        return [...nameMatches];
       }
     }
-    return ids;
+    return [];
   };
 
   for (const inv of data.invoices || []) {
@@ -2789,7 +2817,7 @@ export function calculateAllPartyOutstandings(data: AppData): Map<string, PartyO
   for (const pur of data.purchaseInvoices || []) {
     if (pur.status === 'CANCELLED') continue;
     const unpaid = pur.grandTotal - (pur.amountPaid || 0);
-    for (const pid of getMatchedPartyIds(pur.partyId, pur.partyName, false)) {
+    for (const pid of getMatchedPartyIds(pur.partyId || (pur as any).vendorId, pur.partyName, false)) {
       const st = stateById.get(pid)!;
       st.net -= unpaid;
       st.totalInvoiced += pur.grandTotal;
@@ -3099,11 +3127,8 @@ export function buildAccountOrPartyLedgerStatement(
   if (resolvedParty) {
     const pId = resolvedParty.id;
     const pNameLower = (resolvedParty.name || '').trim().toLowerCase();
-    const matchesParty = (docPartyId?: string, docPartyName?: string): boolean => {
-      if (docPartyId && docPartyId === pId) return true;
-      if (pNameLower && docPartyName && docPartyName.trim().toLowerCase() === pNameLower) return true;
-      return false;
-    };
+    const matchesParty = (docPartyId?: string, docPartyName?: string): boolean =>
+      isExactPartyMatch(resolvedParty, docPartyId, docPartyName);
 
     // Pre-index this party's Receipt & Payment vouchers in a single O(V) pass for O(1) settlement checks
     const partyReceiptVouchers: Voucher[] = [];

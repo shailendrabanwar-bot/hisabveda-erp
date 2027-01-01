@@ -616,7 +616,7 @@ interface OtpChallenge {
   deviceType: 'Mobile' | 'Desktop';
   machineId: string;
   expiresAtMs: number;
-  failedAttempts: number;
+  attempts: number;
 }
 
 const OTP_RATE_LIMIT_WINDOW_MS = 15 * 60 * 1000;
@@ -2148,7 +2148,7 @@ function buildApp() {
       deviceType,
       machineId,
       expiresAtMs: Date.now() + 5 * 60_000,
-      failedAttempts: 0,
+      attempts: 0,
     });
 
     const msg91Key = String(process.env.MSG91_AUTH_KEY || '').trim();
@@ -2202,23 +2202,14 @@ function buildApp() {
       }
     }
 
-    const callerToken = IS_PRODUCTION ? await verifyBearerToken(req) : null;
-    const callerEmail = String(callerToken?.email || '').trim().toLowerCase();
-    const isCallerSuperAdmin = Boolean(
-      callerToken &&
-        callerToken.email_verified === true &&
-        callerEmail === 'shailendrabanwar@gmail.com'
-    );
-    const allowDemoOtp = !IS_PRODUCTION || isCallerSuperAdmin;
-
-    if (!allowDemoOtp) {
+    if (IS_PRODUCTION) {
       otpChallenges.delete(phone);
       return res.status(503).json({
         success: false,
         provider: 'DEMO_OTP',
         demoMode: false,
         maskedPhone: `+91 ******${phone.slice(-4)}`,
-        error: 'SMS OTP delivery is currently unavailable. Please continue with Google Sign-In or try again later.',
+        error: 'SMS gateway is currently unavailable. Please use Google Sign-In or Firebase Phone verification.',
       });
     }
 
@@ -2269,8 +2260,8 @@ function buildApp() {
         expectedBuf.length === providedBuf.length &&
         crypto.timingSafeEqual(expectedBuf, providedBuf);
       if (!isMatch) {
-        challenge.failedAttempts = (challenge.failedAttempts || 0) + 1;
-        if (challenge.failedAttempts >= OTP_MAX_VERIFY_ATTEMPTS) {
+        challenge.attempts = (challenge.attempts || 0) + 1;
+        if (challenge.attempts >= OTP_MAX_VERIFY_ATTEMPTS) {
           otpChallenges.delete(phone);
           return res.status(429).json({
             success: false,
@@ -2280,7 +2271,7 @@ function buildApp() {
         otpChallenges.set(phone, challenge);
         return res.status(400).json({
           success: false,
-          error: `Incorrect 6-digit OTP entered. ${OTP_MAX_VERIFY_ATTEMPTS - challenge.failedAttempts} attempt(s) remaining.`,
+          error: `Incorrect 6-digit OTP entered. ${OTP_MAX_VERIFY_ATTEMPTS - challenge.attempts} attempt(s) remaining.`,
         });
       }
       otpChallenges.delete(phone);

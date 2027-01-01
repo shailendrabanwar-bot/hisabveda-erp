@@ -18,9 +18,26 @@ service cloud.firestore {
       return isAuthenticated() && request.auth.uid == userId;
     }
 
-    // 1. Admin Vault (Strictly Super Admin Only)
+    // 1. Encrypted Super Admin License Signing Vault (Super Admin ONLY)
     match /admin_vault/{docId} {
-      allow read, write: if isSuperAdmin();
+      allow get: if docId == 'license_key' && isSuperAdmin();
+      allow list: if false;
+      allow create, update: if docId == 'license_key'
+        && isSuperAdmin()
+        && request.resource.data.keys().hasAll(['ciphertext', 'salt', 'iv', 'updatedAtIso', 'adminEmail'])
+        && request.resource.data.keys().hasOnly(['ciphertext', 'salt', 'iv', 'updatedAtIso', 'adminEmail', 'alg', 'iterations'])
+        && request.resource.data.ciphertext is string
+        && request.resource.data.ciphertext.size() >= 32
+        && request.resource.data.ciphertext.size() <= 4096
+        && request.resource.data.salt is string
+        && request.resource.data.salt.size() <= 128
+        && request.resource.data.iv is string
+        && request.resource.data.iv.size() <= 128
+        && request.resource.data.updatedAtIso is string
+        && request.resource.data.adminEmail is string
+        && (!('alg' in request.resource.data) || (request.resource.data.alg is string && request.resource.data.alg.size() <= 64))
+        && (!('iterations' in request.resource.data) || (request.resource.data.iterations is number && request.resource.data.iterations >= 10000 && request.resource.data.iterations <= 1000000));
+      allow delete: if false;
     }
 
     // 2. Users Collection

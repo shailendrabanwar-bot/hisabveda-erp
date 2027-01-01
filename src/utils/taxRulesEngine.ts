@@ -1,5 +1,5 @@
 import { doc, getDoc, setDoc } from 'firebase/firestore';
-import { db } from '../lib/firebase';
+import { auth, db } from '../lib/firebase';
 
 export interface TaxRulesConfig {
   version: string;
@@ -27,9 +27,9 @@ export const DEFAULT_TAX_RULES_CONFIG: TaxRulesConfig = {
   gstSlabs: [0, 5, 12, 18, 28],
   tdsRates: {
     section194C: { individual: 1, company: 2, threshold: 30000 },
-    section194H: { rate: 2, threshold: 15000 },
-    section194I: { landBuilding: 10, plantMachinery: 2, threshold: 240000 },
-    section194J: { professional: 10, royalty: 10, threshold: 30000 },
+    section194H: { rate: 2, threshold: 20000 },
+    section194I: { landBuilding: 10, plantMachinery: 2, threshold: 50000 },
+    section194J: { professional: 10, royalty: 10, threshold: 50000 },
     section194Q: { rate: 0.1, threshold: 5000000 },
     section206C: { rate: 1, threshold: 5000000 }
   },
@@ -139,9 +139,14 @@ export async function pushTaxRulesToCloud(config: TaxRulesConfig): Promise<boole
 
   let success = false;
   try {
+    const idToken = await auth.currentUser?.getIdToken();
+    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+    if (idToken) {
+      headers.Authorization = `Bearer ${idToken}`;
+    }
     const res = await fetch('/api/tax-rules', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers,
       body: JSON.stringify({ config })
     });
     if (res.ok) success = true;
@@ -223,7 +228,7 @@ export function applyTaxCircularImpact(circId: string): TaxRulesConfig {
       ...updated.tdsRates,
       section194J: {
         ...updated.tdsRates.section194J,
-        threshold: 30000,
+        threshold: 50000,
         professional: 10,
         royalty: 10
       },

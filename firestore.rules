@@ -34,7 +34,7 @@ service cloud.firestore {
       return isSignedIn() && (
         (request.auth.token.email_verified == true &&
          request.auth.token.email is string &&
-         request.auth.token.email.lower() == 'shailendrabanwar@gmail.com') ||
+         request.auth.token.email.lower() in ['shailendrabanwar@gmail.com']) ||
         (request.auth.token.firebase.sign_in_provider == 'phone' &&
          request.auth.token.phone_number is string &&
          request.auth.token.phone_number in ['+917489655303', '+918109955303', '7489655303', '8109955303'])
@@ -734,6 +734,29 @@ service cloud.firestore {
           (settingId == 'checkoutPayment' && isSuperAdminEmail() && isValidCheckoutPaymentConfig(incoming(), settingId)) ||
           (settingId == 'taxRulesConfig' && isSuperAdminEmail())
         );
+      allow delete: if false;
+    }
+
+    // Encrypted Super Admin License Signing Vault (Super Admin ONLY)
+    match /admin_vault/{docId} {
+      allow get: if isValidId(docId) && docId == 'license_key' && isSuperAdminEmail();
+      allow list: if false;
+      allow create, update: if isValidId(docId)
+        && docId == 'license_key'
+        && isSuperAdminEmail()
+        && incoming().keys().hasAll(['ciphertext', 'salt', 'iv', 'updatedAtIso', 'adminEmail'])
+        && incoming().keys().hasOnly(['ciphertext', 'salt', 'iv', 'updatedAtIso', 'adminEmail', 'alg', 'iterations'])
+        && incoming().ciphertext is string
+        && incoming().ciphertext.size() >= 32
+        && incoming().ciphertext.size() <= 4096
+        && incoming().salt is string
+        && incoming().salt.size() <= 128
+        && incoming().iv is string
+        && incoming().iv.size() <= 128
+        && incoming().updatedAtIso is string
+        && incoming().adminEmail is string
+        && (!('alg' in incoming()) || (incoming().alg is string && incoming().alg.size() <= 64))
+        && (!('iterations' in incoming()) || (incoming().iterations is number && incoming().iterations >= 10000 && incoming().iterations <= 1000000));
       allow delete: if false;
     }
 
@@ -1563,11 +1586,6 @@ service cloud.firestore {
           && isCompanyReader(companyId)
           && hasCompanyRoleIn(companyId, ['ADMIN', 'MANAGER', 'ACCOUNTANT']);
       }
-    }
-
-    // Encrypted Super Admin License Vault (strictly Super Admin only)
-    match /admin_vault/{docId} {
-      allow read, write: if isSuperAdminEmail();
     }
 
     // Global Safety Net (Default Deny)
