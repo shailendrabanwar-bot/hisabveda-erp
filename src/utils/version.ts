@@ -1,15 +1,13 @@
 declare const __HISABVEDA_PKG_VERSION__: string | undefined;
 declare const __HISABVEDA_BUILD_TIMESTAMP__: string | undefined;
 
-export const APP_VERSION =
-  typeof __HISABVEDA_PKG_VERSION__ !== 'undefined' && String(__HISABVEDA_PKG_VERSION__).trim()
-    ? String(__HISABVEDA_PKG_VERSION__).trim()
-    : '2.6.6';
+export const APP_VERSION = '3.0.0';
 export const APP_VERSION_TAG = `v${APP_VERSION}`;
+export const APP_RELEASE_DATE = '02 Jan 2027';
 export const APP_BUILD_ID =
   typeof __HISABVEDA_BUILD_TIMESTAMP__ !== 'undefined' && String(__HISABVEDA_BUILD_TIMESTAMP__).trim()
     ? String(__HISABVEDA_BUILD_TIMESTAMP__).trim()
-    : 'dev';
+    : '20270102';
 
 export const GITHUB_RELEASES_REPO = 'shailendrabanwar-bot/hisabveda-erp';
 export const GITHUB_RELEASES_API_URL = `https://api.github.com/repos/${GITHUB_RELEASES_REPO}/releases/latest`;
@@ -34,7 +32,10 @@ export function getDisplayAppVersion(): string {
       (window as any).hisabvedaDesktop?.getAppVersion?.() ??
       (window as any).electronAPI?.getAppVersion?.();
     if (rawDesktop && String(rawDesktop).trim()) {
-      return normalizeVersionTag(String(rawDesktop));
+      const normalizedDesktop = normalizeVersionTag(String(rawDesktop));
+      if (compareSemver(normalizedDesktop, APP_VERSION) > 0) {
+        return normalizedDesktop;
+      }
     }
   }
   return APP_VERSION_TAG;

@@ -131,12 +131,12 @@ export const ModuleHeaderBar: React.FC<ModuleHeaderBarProps> = ({
       )}
 
       {/* Right: Primary CTA + View & Options Dropdown Trigger */}
-      <div className="flex items-center gap-2 shrink-0 order-2 lg:order-3 ml-auto">
+      <div className="flex flex-wrap items-center gap-2 max-w-full min-w-0 lg:shrink-0 order-2 lg:order-3 ml-auto">
         {headerRightExtra}
         {primaryActions}
 
         {viewOptionsContent && (
-          <div className="relative">
+          <div className="md:relative">
             <button
               type="button"
               onClick={() => setOpen(!open)}
@@ -162,7 +162,7 @@ export const ModuleHeaderBar: React.FC<ModuleHeaderBarProps> = ({
               <div
                 role="dialog"
                 aria-label={buttonLabel}
-                className="absolute right-0 top-full mt-1.5 w-[min(92vw,420px)] max-h-[80vh] overflow-y-auto hv-surface border border-[var(--border-primary)] rounded-xl shadow-2xl p-3.5 space-y-3 z-50"
+                className="absolute left-0 right-0 md:left-auto md:right-0 top-full mt-1.5 w-full md:w-[min(92vw,420px)] max-w-full max-h-[80vh] overflow-y-auto overflow-x-hidden box-border hv-surface border border-[var(--border-primary)] rounded-xl shadow-2xl p-3 sm:p-3.5 space-y-3 z-50"
               >
                 <div className="flex items-center justify-between border-b border-[var(--border-primary)] pb-2">
                   <span className="text-xs font-extrabold uppercase tracking-wider text-[var(--text-secondary)] flex items-center gap-1.5">

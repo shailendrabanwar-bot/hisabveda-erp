@@ -1255,7 +1255,7 @@ export const VoucherList: React.FC<VoucherListProps> = ({
           ) : undefined
         }
         viewOptionsContent={
-          <div className="space-y-3 text-xs">
+          <div className="space-y-3 text-xs w-full max-w-full overflow-x-hidden">
             {/* Search Box */}
             <div>
               <label className="block text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)] mb-1">

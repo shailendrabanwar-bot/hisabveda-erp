@@ -1,4 +1,5 @@
 import {
+  APP_RELEASE_DATE,
   APP_VERSION_TAG,
   GITHUB_RELEASES_API_URL,
   GITHUB_RELEASES_LATEST_PAGE_URL,
@@ -107,7 +108,7 @@ export const SoftwareUpdateModal: React.FC<SoftwareUpdateModalProps> = ({
   const [downloadStalled, setDownloadStalled] = useState(false);
   const [updateFailed, setUpdateFailed] = useState(Boolean(desktopUpdateState?.updateFailed));
   const [hostingMode, setHostingMode] = useState<string | null>(null);
-  const [releaseDate, setReleaseDate] = useState<string | null>(null);
+  const [releaseDate, setReleaseDate] = useState<string | null>(APP_RELEASE_DATE);
   const [releaseNotes, setReleaseNotes] = useState<string[]>([]);
 
   const readStoredAttemptedVersion = (): string | null => {
@@ -138,10 +139,12 @@ export const SoftwareUpdateModal: React.FC<SoftwareUpdateModalProps> = ({
         if (res.ok) {
           const release = await res.json();
           const latestTag = release?.tag_name ? normalizeVersionTag(release.tag_name) : null;
-          const formattedDate = formatBrandedReleaseDate(release?.published_at);
-          if (formattedDate) setReleaseDate(formattedDate);
-          const cleanNotes = sanitizeReleaseNoteLines(String(release?.body || '').split('\n')).slice(0, 5);
-          if (cleanNotes.length > 0) setReleaseNotes(cleanNotes);
+          if (latestTag && compareSemver(latestTag, APP_VERSION_TAG) > 0) {
+            const formattedDate = formatBrandedReleaseDate(release?.published_at);
+            if (formattedDate) setReleaseDate(formattedDate);
+            const cleanNotes = sanitizeReleaseNoteLines(String(release?.body || '').split('\n')).slice(0, 5);
+            if (cleanNotes.length > 0) setReleaseNotes(cleanNotes);
+          }
           const assets = Array.isArray(release?.assets) ? release.assets : [];
           const exeAsset =
             assets.find(
@@ -463,8 +466,8 @@ export const SoftwareUpdateModal: React.FC<SoftwareUpdateModalProps> = ({
     if (!isDesktop) {
       try {
         const webCheck = await checkForServerBuildUpdate();
-        if (webCheck.releaseDate) setReleaseDate(webCheck.releaseDate);
         if (webCheck.hasUpdate) {
+          if (webCheck.releaseDate) setReleaseDate(webCheck.releaseDate);
           setWebUpdateReady(true);
           setNewVersion(webCheck.latestVersion);
           setStatusMessage(
@@ -494,9 +497,11 @@ export const SoftwareUpdateModal: React.FC<SoftwareUpdateModalProps> = ({
         const release = await res.json();
         const latestTag = normalizeVersionTag(release?.tag_name || APP_VERSION_TAG);
         const formattedDate = formatBrandedReleaseDate(release?.published_at);
-        if (formattedDate) setReleaseDate(formattedDate);
-        const cleanNotes = sanitizeReleaseNoteLines(String(release?.body || '').split('\n')).slice(0, 5);
-        if (cleanNotes.length > 0) setReleaseNotes(cleanNotes);
+        if (compareSemver(latestTag, APP_VERSION_TAG) > 0) {
+          if (formattedDate) setReleaseDate(formattedDate);
+          const cleanNotes = sanitizeReleaseNoteLines(String(release?.body || '').split('\n')).slice(0, 5);
+          if (cleanNotes.length > 0) setReleaseNotes(cleanNotes);
+        }
         const setupAsset = Array.isArray(release?.assets)
           ? release.assets.find(
               (a: any) =>
@@ -682,16 +687,18 @@ export const SoftwareUpdateModal: React.FC<SoftwareUpdateModalProps> = ({
         </div>
 
         {/* Subscription & Version Card */}
-        <div className="hv-pill-indigo border rounded-xl p-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 text-xs">
-          <div className="space-y-1">
+        <div className="hv-pill-indigo border rounded-xl p-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 text-xs w-full max-w-full overflow-hidden">
+          <div className="space-y-1 min-w-0 flex-1 w-full">
             <div className="flex items-center gap-2 font-bold text-emerald-500">
-              <ShieldCheck className="w-4 h-4" />
+              <ShieldCheck className="w-4 h-4 shrink-0" />
               <span>{isHindi ? 'सब्सक्रिप्शन स्थिति: सक्रिय' : 'Subscription Status: ACTIVE'}</span>
             </div>
-            <p className="text-[var(--text-secondary)]">
+            <p className="text-[var(--text-secondary)] break-words">
               {isHindi ? 'पंजीकृत स्वामी:' : 'Registered Owner:'} <strong className="text-[var(--text-primary)]">{ownerName}</strong>
             </p>
-            <p className="text-[var(--text-muted)] font-mono text-[11px] truncate max-w-md">Key: {licenseKey}</p>
+            <p className="text-[var(--text-muted)] font-mono text-[11px] break-all w-full max-w-full overflow-hidden">
+              Key: {licenseKey}
+            </p>
           </div>
 
           <div className="bg-[var(--bg-surface)] px-4 py-2.5 rounded-xl border border-[var(--border-primary)] text-center shrink-0">
@@ -925,10 +932,10 @@ export const SoftwareUpdateModal: React.FC<SoftwareUpdateModalProps> = ({
                 </ul>
               ) : (
                 <ul className="space-y-1.5 pl-4 list-disc text-[var(--text-secondary)] text-[11px]">
-                  <li>🏭 <strong>12 Industry Environment Profiles:</strong> Medical/Pharmacy, Mobile IMEI, Garments, Hotel &amp; Restaurant KOT, Jewellery, Housing Society (RWA) &amp; more.</li>
-                  <li>📄 <strong>HisabVeda Intelligent OCR Engine:</strong> Automated Purchase PDF &amp; Bank Statement parsing with smart HSN/GST classification.</li>
-                  <li>🏛️ <strong>Live Govt GST &amp; TDS Circular Alerts:</strong> Cloud tax rules auto-update engine with due-date notifications &amp; GSTR reconciliation.</li>
-                  <li>🔐 <strong>HisabVeda Secure Cloud &amp; Desktop Installer:</strong> Multi-device encrypted sync, commercial licensing, and signed Windows Setup (.zip).</li>
+                  <li>🏛️ <strong>GSTR-9C Reconciliation &amp; GSTR-3B Table 5.1:</strong> {isHindi ? 'वार्षिक टर्नओवर / ITC मिलान और Exempt एवं Non-GST सप्लाई की स्वतः रिपोर्टिंग।' : 'Automated annual turnover/ITC reconciliation and exempt & non-GST supply reporting in Table 5.1.'}</li>
+                  <li>📊 <strong>Full MCA Schedule-III &amp; 4-Level Expand/Collapse:</strong> {isHindi ? 'पूर्ण बैलेंस शीट और P&L Schedule-III पदानुक्रम के साथ इंटरैक्टिव 4-स्तरीय ड्रिल-डाउन।' : 'Complete Balance Sheet & P&L Schedule-III hierarchy with interactive 4-level expand/collapse drill-down.'}</li>
+                  <li>☁️ <strong>Multi-Device Cloud License Sync:</strong> {isHindi ? 'डेस्कटॉप PC व वेब/PWA के लिए एकीकृत लाइसेंसिंग, क्लाउड /licenses ऑटो-पब्लिश और साइन-इन अनलॉक।' : 'Unified Desktop PC + Web/PWA licensing with auto-publish to Cloud /licenses and instant sign-in unlock.'}</li>
+                  <li>📱 <strong>Mobile Responsive POS &amp; Reports:</strong> {isHindi ? 'मोबाइल पर बिना ओवरफ़्लो वाले View & Options ड्रॉअर, रिस्पॉन्सिव बारकोड POS और साफ़ रिपोर्ट व्यू।' : 'Overflow-free mobile View & Options drawers, responsive Barcode POS controls, and clean mobile report layouts.'}</li>
                 </ul>
               )}
             </div>

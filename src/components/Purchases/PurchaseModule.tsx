@@ -332,7 +332,7 @@ export const PurchaseModule: React.FC<PurchaseModuleProps> = ({
           ) : undefined
         }
         viewOptionsContent={
-          <div className="space-y-3 text-xs">
+          <div className="space-y-3 text-xs w-full max-w-full overflow-x-hidden">
             {/* Search Box */}
             <div>
               <label className="block text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)] mb-1">
@@ -352,11 +352,11 @@ export const PurchaseModule: React.FC<PurchaseModuleProps> = ({
 
             {/* Quick Document Actions */}
             {perms.canCreateEditVouchers && (
-              <div className="space-y-1.5 border-t border-[var(--border-primary)] pt-2.5">
+              <div className="space-y-1.5 border-t border-[var(--border-primary)] pt-2.5 w-full max-w-full overflow-x-hidden">
                 <span className="block text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
                   {isHindi ? 'त्वरित प्रविष्टि (Quick Create)' : 'Create Document'}
                 </span>
-                <div className="grid grid-cols-2 gap-1.5">
+                <div className="grid grid-cols-2 gap-1.5 w-full max-w-full">
                   <button
                     type="button"
                     onClick={() => {
@@ -365,10 +365,10 @@ export const PurchaseModule: React.FC<PurchaseModuleProps> = ({
                       setPrefilledBillData(null);
                       setShowBillModal(true);
                     }}
-                    className="flex items-center gap-1.5 px-2.5 py-2 hv-elevated hover:bg-[var(--hover-surface)] border border-[var(--border-subtle)] rounded-lg font-semibold text-[var(--text-primary)] cursor-pointer"
+                    className="flex items-center gap-1.5 px-2.5 py-2 min-w-0 w-full text-left hv-elevated hover:bg-[var(--hover-surface)] border border-[var(--border-subtle)] rounded-lg font-semibold text-[var(--text-primary)] cursor-pointer overflow-hidden"
                   >
-                    <Plus className="w-3.5 h-3.5 text-amber-500" />
-                    <span>{isHindi ? '+ परचेज बिल' : '+ Purchase Bill'}</span>
+                    <Plus className="w-3.5 h-3.5 text-amber-500 shrink-0" />
+                    <span className="truncate">{isHindi ? '+ परचेज बिल' : '+ Purchase Bill'}</span>
                   </button>
                   <button
                     type="button"
@@ -377,19 +377,19 @@ export const PurchaseModule: React.FC<PurchaseModuleProps> = ({
                       setPrefilledBillData(null);
                       setShowPOModal(true);
                     }}
-                    className="flex items-center gap-1.5 px-2.5 py-2 hv-elevated hover:bg-[var(--hover-surface)] border border-[var(--border-subtle)] rounded-lg font-semibold text-[var(--text-primary)] cursor-pointer"
+                    className="flex items-center gap-1.5 px-2.5 py-2 min-w-0 w-full text-left hv-elevated hover:bg-[var(--hover-surface)] border border-[var(--border-subtle)] rounded-lg font-semibold text-[var(--text-primary)] cursor-pointer overflow-hidden"
                   >
-                    <FileText className="w-3.5 h-3.5 text-indigo-500" />
-                    <span>{isHindi ? '+ परचेज ऑर्डर' : '+ New PO'}</span>
+                    <FileText className="w-3.5 h-3.5 text-indigo-500 shrink-0" />
+                    <span className="truncate">{isHindi ? '+ परचेज ऑर्डर' : '+ New PO'}</span>
                   </button>
                   {onOpenDebitNoteModal && (
                     <button
                       type="button"
                       onClick={() => onOpenDebitNoteModal()}
-                      className="flex items-center gap-1.5 px-2.5 py-2 hv-elevated hover:bg-[var(--hover-surface)] border border-[var(--border-subtle)] rounded-lg font-semibold text-[var(--text-primary)] cursor-pointer"
+                      className="flex items-center gap-1.5 px-2.5 py-2 min-w-0 w-full text-left hv-elevated hover:bg-[var(--hover-surface)] border border-[var(--border-subtle)] rounded-lg font-semibold text-[var(--text-primary)] cursor-pointer overflow-hidden"
                     >
-                      <RotateCcw className="w-3.5 h-3.5 text-rose-500" />
-                      <span>{isHindi ? '+ डेबिट नोट' : '+ Debit Note'}</span>
+                      <RotateCcw className="w-3.5 h-3.5 text-rose-500 shrink-0" />
+                      <span className="truncate">{isHindi ? '+ डेबिट नोट' : '+ Debit Note'}</span>
                     </button>
                   )}
                   {onAddParty && onAddItem && (
@@ -402,10 +402,10 @@ export const PurchaseModule: React.FC<PurchaseModuleProps> = ({
                         }
                         setShowPdfImporter(true);
                       }}
-                      className="flex items-center gap-1.5 px-2.5 py-2 hv-elevated hover:bg-[var(--hover-surface)] border border-[var(--border-subtle)] rounded-lg font-semibold text-[var(--text-primary)] cursor-pointer"
+                      className="flex items-center gap-1.5 px-2.5 py-2 min-w-0 w-full text-left hv-elevated hover:bg-[var(--hover-surface)] border border-[var(--border-subtle)] rounded-lg font-semibold text-[var(--text-primary)] cursor-pointer overflow-hidden"
                     >
-                      <Sparkles className="w-3.5 h-3.5 text-amber-500" />
-                      <span>{isHindi ? 'AI PDF स्कैन' : 'AI PDF Import'}</span>
+                      <Sparkles className="w-3.5 h-3.5 text-amber-500 shrink-0" />
+                      <span className="truncate">{isHindi ? 'AI PDF स्कैन' : 'AI PDF Import'}</span>
                     </button>
                   )}
                 </div>

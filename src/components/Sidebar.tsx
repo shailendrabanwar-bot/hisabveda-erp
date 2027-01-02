@@ -571,21 +571,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     </div>
 
                     <div className="flex items-center gap-1 shrink-0">
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          onToggleBarcodePos?.(!isPosActive);
-                        }}
-                        className={`px-1.5 py-0.5 rounded-md text-[9px] font-black border transition cursor-pointer ${
-                          isPosActive
-                            ? 'bg-emerald-500/30 text-emerald-100 border-emerald-400/60 hover:bg-rose-500/35 hover:text-rose-100 hover:border-rose-400/60'
-                            : 'bg-slate-700/70 text-slate-300 border-white/20 hover:bg-emerald-500/30 hover:text-emerald-100'
-                        }`}
-                        title={isHindi ? '1-क्लिक में Barcode POS चालू / बंद करें' : 'Turn Barcode POS ON / OFF in 1 click'}
-                      >
-                        {isPosActive ? 'ON' : 'OFF'}
-                      </button>
                       {isActive && <Check className="w-3.5 h-3.5 text-emerald-300 shrink-0" />}
                     </div>
                   </div>
@@ -802,21 +787,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     </div>
 
                     <div className="flex items-center gap-1 shrink-0">
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          onToggleBarcodePos?.(!isPosActive);
-                        }}
-                        className={`px-1.5 py-0.5 rounded-md text-[9px] font-black border transition cursor-pointer ${
-                          isPosActive
-                            ? 'bg-emerald-500/30 text-emerald-100 border-emerald-400/60 hover:bg-rose-500/35 hover:text-rose-100 hover:border-rose-400/60'
-                            : 'bg-slate-700/70 text-slate-300 border-white/20 hover:bg-emerald-500/30 hover:text-emerald-100'
-                        }`}
-                        title={isHindi ? '1-क्लिक में Barcode POS चालू / बंद करें' : 'Turn Barcode POS ON / OFF in 1 click'}
-                      >
-                        {isPosActive ? 'ON' : 'OFF'}
-                      </button>
                       {item.shortcut && (
                         <kbd className={`text-[9.5px] font-mono font-semibold px-1.5 py-0.5 rounded border whitespace-nowrap tracking-tight ${
                           isActive

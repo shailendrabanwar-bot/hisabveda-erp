@@ -1074,7 +1074,7 @@ export const InvoiceList: React.FC<InvoiceListProps> = ({
           </div>
         }
         viewOptionsContent={
-          <div className="space-y-3 text-xs">
+          <div className="space-y-3 text-xs w-full max-w-full overflow-x-hidden">
             {/* Search Box */}
             <div>
               <label className="block text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)] mb-1">
@@ -1181,19 +1181,19 @@ export const InvoiceList: React.FC<InvoiceListProps> = ({
             )}
 
             {/* Quick Document & Compliance Actions */}
-            <div className="space-y-1.5 border-t border-[var(--border-primary)] pt-2.5">
+            <div className="space-y-1.5 border-t border-[var(--border-primary)] pt-2.5 w-full max-w-full overflow-x-hidden">
               <span className="block text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
                 {isHindi ? 'दस्तावेज़ व टूल्स' : 'Documents & Tools'}
               </span>
-              <div className="grid grid-cols-2 gap-1.5">
+              <div className="grid grid-cols-2 gap-1.5 w-full max-w-full">
                 {perms.canCreateEditTransactions && (
                   <button
                     type="button"
                     onClick={onOpenCreateModal}
-                    className="flex items-center gap-1.5 px-2.5 py-2 hv-elevated hover:bg-[var(--hover-surface)] border border-[var(--border-subtle)] rounded-lg font-semibold text-[var(--text-primary)] cursor-pointer"
+                    className="flex items-center gap-1.5 px-2.5 py-2 min-w-0 w-full text-left hv-elevated hover:bg-[var(--hover-surface)] border border-[var(--border-subtle)] rounded-lg font-semibold text-[var(--text-primary)] cursor-pointer overflow-hidden"
                   >
-                    <Plus className="w-3.5 h-3.5 text-indigo-500" />
-                    <span>{isHindi ? '+ सेल इनवॉइस' : '+ Sales Invoice'}</span>
+                    <Plus className="w-3.5 h-3.5 text-indigo-500 shrink-0" />
+                    <span className="truncate">{isHindi ? '+ सेल इनवॉइस' : '+ Sales Invoice'}</span>
                   </button>
                 )}
                 {perms.canCreateEditTransactions && (
@@ -1203,40 +1203,40 @@ export const InvoiceList: React.FC<InvoiceListProps> = ({
                       setEditingSo(null);
                       setShowSoModal(true);
                     }}
-                    className="flex items-center gap-1.5 px-2.5 py-2 hv-elevated hover:bg-[var(--hover-surface)] border border-[var(--border-subtle)] rounded-lg font-semibold text-[var(--text-primary)] cursor-pointer"
+                    className="flex items-center gap-1.5 px-2.5 py-2 min-w-0 w-full text-left hv-elevated hover:bg-[var(--hover-surface)] border border-[var(--border-subtle)] rounded-lg font-semibold text-[var(--text-primary)] cursor-pointer overflow-hidden"
                   >
-                    <ClipboardList className="w-3.5 h-3.5 text-indigo-500" />
-                    <span>{isHindi ? '+ सेल्स ऑर्डर' : '+ Sales Order'}</span>
+                    <ClipboardList className="w-3.5 h-3.5 text-indigo-500 shrink-0" />
+                    <span className="truncate">{isHindi ? '+ सेल्स ऑर्डर' : '+ Sales Order'}</span>
                   </button>
                 )}
                 {perms.canCreateEditTransactions && (
                   <button
                     type="button"
                     onClick={onOpenCreateChallan ? onOpenCreateChallan : onOpenCreateModal}
-                    className="flex items-center gap-1.5 px-2.5 py-2 hv-elevated hover:bg-[var(--hover-surface)] border border-[var(--border-subtle)] rounded-lg font-semibold text-[var(--text-primary)] cursor-pointer"
+                    className="flex items-center gap-1.5 px-2.5 py-2 min-w-0 w-full text-left hv-elevated hover:bg-[var(--hover-surface)] border border-[var(--border-subtle)] rounded-lg font-semibold text-[var(--text-primary)] cursor-pointer overflow-hidden"
                   >
-                    <Truck className="w-3.5 h-3.5 text-amber-500" />
-                    <span>{isHindi ? '+ चालान' : '+ Challan'}</span>
+                    <Truck className="w-3.5 h-3.5 text-amber-500 shrink-0" />
+                    <span className="truncate">{isHindi ? '+ चालान' : '+ Challan'}</span>
                   </button>
                 )}
                 {onOpenCreditNoteModal && (perms.canCreateEditTransactions || perms.canCreateEditVouchers) && (
                   <button
                     type="button"
                     onClick={() => onOpenCreditNoteModal()}
-                    className="flex items-center gap-1.5 px-2.5 py-2 hv-elevated hover:bg-[var(--hover-surface)] border border-[var(--border-subtle)] rounded-lg font-semibold text-[var(--text-primary)] cursor-pointer"
+                    className="flex items-center gap-1.5 px-2.5 py-2 min-w-0 w-full text-left hv-elevated hover:bg-[var(--hover-surface)] border border-[var(--border-subtle)] rounded-lg font-semibold text-[var(--text-primary)] cursor-pointer overflow-hidden"
                   >
-                    <RotateCcw className="w-3.5 h-3.5 text-emerald-500" />
-                    <span>{isHindi ? '+ क्रेडिट नोट' : '+ Credit Note'}</span>
+                    <RotateCcw className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
+                    <span className="truncate">{isHindi ? '+ क्रेडिट नोट' : '+ Credit Note'}</span>
                   </button>
                 )}
                 {onOpenEWayBillModal && perms.canCreateEditTransactions && (
                   <button
                     type="button"
                     onClick={() => onOpenEWayBillModal(selectedIds.length > 0 ? selectedIds : undefined)}
-                    className="flex items-center gap-1.5 px-2.5 py-2 hv-elevated hover:bg-[var(--hover-surface)] border border-[var(--border-subtle)] rounded-lg font-semibold text-amber-500 cursor-pointer"
+                    className="flex items-center gap-1.5 px-2.5 py-2 min-w-0 w-full text-left hv-elevated hover:bg-[var(--hover-surface)] border border-[var(--border-subtle)] rounded-lg font-semibold text-amber-500 cursor-pointer overflow-hidden"
                   >
-                    <Truck className="w-3.5 h-3.5" />
-                    <span>{isHindi ? 'e-Way JSON' : 'e-Way JSON'}</span>
+                    <Truck className="w-3.5 h-3.5 shrink-0" />
+                    <span className="truncate">{isHindi ? 'e-Way JSON' : 'e-Way JSON'}</span>
                   </button>
                 )}
               </div>
